@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { noise2, rng, smooth } from '../../core/math';
+import { paintBlossoms } from '../blossom';
 import { canvasTexture, shared } from '../kit';
 import { V, limb, type Blob } from '../nature';
 import type { Detail } from './temple-lod';
@@ -15,31 +16,9 @@ const BARK = '#4d3a38';
 let bloomTex: THREE.Texture | null = null;
 function bloomTexture() {
   if (bloomTex) return bloomTex;
-  const r = rng(71), S = 512;
+  const S = 512;
   bloomTex = canvasTexture(S, S, (c) => {
-    c.clearRect(0, 0, S, S);
-    const mid = S / 2;
-    const flower = (x: number, y: number, R: number, tone: number) => {
-      c.save(); c.translate(x, y); c.rotate(r() * 6.28);
-      const g = Math.round(232 * tone), g2 = Math.round(255 * tone);
-      for (let i = 0; i < 5; i++) {
-        c.rotate(Math.PI * 0.4);
-        const f = c.createLinearGradient(0, 0, 0, -R);
-        f.addColorStop(0, `rgb(${Math.round(g2 * 0.97)},${Math.round(g * 0.9)},${Math.round(g * 0.93)})`); f.addColorStop(0.4, `rgb(${g2},${Math.round(g * 0.99)},${g})`); f.addColorStop(1, `rgb(${g2},${g2},${g2})`);
-        c.fillStyle = f; c.beginPath(); c.moveTo(0, 0);
-        c.bezierCurveTo(-R * 0.62, -R * 0.3, -R * 0.55, -R * 0.95, -R * 0.1, -R); c.lineTo(0, -R * 0.86); c.lineTo(R * 0.1, -R); c.bezierCurveTo(R * 0.55, -R * 0.95, R * 0.62, -R * 0.3, 0, 0); c.fill();
-      }
-      c.fillStyle = `rgba(${Math.round(g2 * 0.93)},${Math.round(g * 0.76)},${Math.round(g * 0.76)},.6)`; c.beginPath(); c.arc(0, 0, R * 0.1, 0, 7); c.fill();
-      c.restore();
-    };
-    // Lớp sau sẫm hơn, lớp trước sáng: có chiều sâu ngay trong một tấm
-    for (let k = 0; k < 3; k++) {
-      const n = [70, 84, 72][k], tone = [0.78, 0.9, 1][k];
-      for (let i = 0; i < n; i++) {
-        const a = r() * 6.28, lobes = 0.78 + 0.22 * Math.sin(a * 5 + 1.3), d = Math.sqrt(r()) * (S * 0.445) * lobes;
-        flower(mid + Math.cos(a) * d, mid + Math.sin(a) * d, 15 + r() * 9, tone * (0.95 + r() * 0.05));
-      }
-    }
+    paintBlossoms(c, S);
     c.fillStyle = '#fff'; c.fillRect(0, S - 64, 64, 64);
   });
   bloomTex.userData.shared = true;
@@ -186,22 +165,21 @@ function bloomMaterial(map = bloomTexture()) {
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = shared.time; s.uniforms.uGlow = shared.glow;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; attribute vec2 aKind; attribute float iLit; varying float vLit,vLeaf,vY;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvLeaf=aKind.x; vColor.rgb=mix(color.rgb,vColor.rgb,aKind.x);')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; attribute vec2 aKind; attribute float iLit; varying float vLit,vLeaf,vY,vCard;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvLeaf=aKind.x; vCard=aKind.x<.5?0.:fract(sin(floor(float(gl_VertexID)/6.)*12.9898)*43758.5453); vColor.rgb=mix(color.rgb,vColor.rgb,aKind.x);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 wPos=modelMatrix*instanceMatrix*vec4(position,1.); vLit=iLit; vY=position.y;
         float gust=.7+.3*sin(uTime*.23+wPos.x*.03);
         transformed.x+=(sin(uTime*1.35+wPos.x*.33+wPos.z*.21)+.4*sin(uTime*3.1+wPos.x*1.7+position.y))*aKind.y*gust;
         transformed.z+=cos(uTime*1.1+wPos.z*.37+position.y*.4)*aKind.y*.75*gust;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uGlow; varying float vLit,vLeaf,vY;')
+      .replace('#include <common>', '#include <common>\nuniform float uGlow; varying float vLit,vLeaf,vY,vCard;')
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <map_fragment>', 'vec4 card=texture2D(map,vMapUv); diffuseColor*=vLeaf<.5?vec4(1.):card;')
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         float nearness=length(vViewPosition);
-        float grain=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));
-        float cone=length(vViewPosition.xy)/max(vViewPosition.z,.01); // khoét một lỗ nhìn về phía nhân vật thay vì làm cả tán cây lấm tấm
-        if(nearness<2.2+.5*grain||(nearness<5.8&&cone<.27+.05*grain)) discard;
+        float cone=length(vViewPosition.xy)/max(vViewPosition.z,.01); // gỡ từng tấm hoa che đường nhìn tới nhân vật, giữ hoa ở rìa khung hình
+        if(vLeaf<.5?nearness<1.2:nearness<1.5+vCard*.9||(nearness<4.2+vCard*1.8&&cone<.2+vCard*.34)) discard;
         if(vLeaf>.5&&nearness<60.){ float edge=abs(dot(normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition))),vViewPosition))/nearness; if(edge<.17) discard; } // tấm nhìn nghiêng sẽ kéo vệt: bỏ đi`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0

@@ -16,7 +16,7 @@ export class Post {
   private quad = new FullScreenQuad();
   private bright = this.pass(`
     uniform sampler2D tMap; uniform vec2 uPx; varying vec2 vUv;
-    vec3 pick(vec2 o){ vec3 c=min(texture2D(tMap,vUv+o*uPx).rgb,vec3(12.)); float m=max(c.r,max(c.g,c.b)); return c*max(m-1.02,0.)/max(m,1e-4)/(1.+m*.25); }
+    vec3 pick(vec2 o){ vec3 c=texture2D(tMap,vUv+o*uPx).rgb; if(!(dot(c,c)<1e8)) return vec3(0.); c=min(c,vec3(12.)); float m=max(c.r,max(c.g,c.b)); return c*max(m-1.02,0.)/max(m,1e-4)/(1.+m*.25); }
     void main(){ gl_FragColor=vec4((pick(vec2(0.))*2.+pick(vec2(1.,1.))+pick(vec2(-1.,1.))+pick(vec2(1.,-1.))+pick(vec2(-1.,-1.)))/6.,1.); }`);
   private shrink = this.pass(`
     uniform sampler2D tMap; uniform vec2 uPx; varying vec2 vUv;
@@ -27,10 +27,11 @@ export class Post {
     vec3 s(float x,float y){ return texture2D(tMap,vUv+vec2(x,y)*uPx).rgb; }
     void main(){ vec3 c=s(0.,0.)*4.+(s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*2.+s(-1.,-1.)+s(1.,-1.)+s(-1.,1.)+s(1.,1.); gl_FragColor=vec4(c/16.+texture2D(tAdd,vUv).rgb,1.); }`, { tAdd: { value: null } });
   private final = this.pass(`
-    uniform sampler2D tMap,tAdd; uniform float uBloom,uTime,uNight; varying vec2 vUv;
+    uniform sampler2D tMap,tAdd; uniform vec2 uPx; uniform float uBloom,uTime,uNight; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
     void main(){
-      vec3 c=texture2D(tMap,vUv).rgb+texture2D(tAdd,vUv).rgb*uBloom;
+      vec3 c=texture2D(tMap,vUv).rgb; if(!(dot(c,c)<1e8)) c=texture2D(tMap,vUv+uPx*1.5).rgb; if(!(dot(c,c)<1e8)) c=vec3(.2); // điểm ảnh hỏng: lấy màu bên cạnh
+      c+=texture2D(tAdd,vUv).rgb*uBloom;
       float g=dot(c,vec3(.2126,.7152,.0722)); c=max(mix(vec3(g),c,1.07),0.);
       vec3 k=max(c-.76,0.); c=min(c,.76)+.24*(1.-exp(-k/.24));      // vai sáng mềm, không cháy trắng
       vec2 q=vUv-.5; c*=1.-dot(q,q)*mix(.2,.34,uNight);
@@ -72,14 +73,11 @@ export class Post {
     const r = this.renderer;
     r.setRenderTarget(this.scene);
     r.render(scene, camera);
-    const info = { ...r.info.render }; // giữ số liệu của cảnh chính để đo đạc
     this.blit(this.bright, this.scene, this.down[0]);
     for (let i = 1; i < LEVELS; i++) this.blit(this.shrink, this.down[i - 1], this.down[i]);
     let last = this.down[LEVELS - 1];
     for (let i = LEVELS - 2; i >= 0; i--) { this.blit(this.grow, last, this.up[i], this.down[i].texture); last = this.up[i]; }
     this.final.uniforms.uBloom.value = 0.34 + shared.glow.value * 0.4;
     this.blit(this.final, this.scene, null, last.texture);
-    this.stats = info;
   }
-  stats: Record<string, number> = {};
 }

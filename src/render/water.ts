@@ -62,6 +62,7 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
             // Nhoè dọc nhẹ, kiểu bóng nước trong tranh khắc gỗ
             float s=.006*uRipple+.0015; refl=refl*.4+(texture2D(tMirror,clamp(m+off+vec2(0.,s),.001,.999)).rgb+texture2D(tMirror,clamp(m+off-vec2(0.,s),.001,.999)).rgb)*.3;
           }
+          if(!(dot(refl,refl)<1e5)) refl=sky; // điểm ảnh hỏng trong ảnh soi bóng
           float k=clamp(mix(.32,1.,fr)*uMirror*(uHas>.5?1.15:1.),0.,1.);
           vec3 deep=uDeep*mix(vec3(1.),uLow*.45+.15,uNight*.85);
           vec3 c=mix(deep,refl,k);

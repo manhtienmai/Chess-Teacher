@@ -60,7 +60,7 @@ export class Sound {
   ambience(a: Ambience) {
     this.levels = a;
     if (!this.ctx) return;
-    const top: Record<keyof Ambience, number> = { wind: 0.055, water: 0.07, city: 0.075, birds: 1, insects: 1 };
+    const top = { wind: 0.055, water: 0.07, city: 0.075 };
     for (const k of ['wind', 'water', 'city'] as const) this.bed[k]?.gain.setTargetAtTime((a[k] ?? 0) * top[k], this.ctx.currentTime, 1.2);
   }
 
@@ -85,6 +85,7 @@ export class Sound {
     // Chim hót và dế đêm: những tiếng rời rạc, không phải tiếng nền
     window.setInterval(() => {
       if (c.state !== 'running') return;
+      if (Math.random() < 0.16 * (this.levels.chime ?? 0)) { const hz = [1568, 1760, 2093, 2349][Math.floor(Math.random() * 4)]; this.tone(hz, 1.8, 0.018); this.tone(hz * 2.76, 0.7, 0.007); }
       if (!this.night && Math.random() < 0.3 * (this.levels.birds ?? 0)) this.chirp();
       if (this.night && Math.random() < 0.55 * (this.levels.insects ?? 0)) for (let i = 0; i < 3; i++) this.tone(4100 + Math.random() * 60, 0.06, 0.012, 'triangle', i * 0.09);
     }, 900);

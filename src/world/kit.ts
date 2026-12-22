@@ -7,16 +7,20 @@ export type Color = THREE.ColorRepresentation;
 /** Uniform dùng chung: thời gian chạy gió và độ sáng đèn ban đêm. */
 export const shared = { time: { value: 0 }, glow: { value: 0 }, /** Chiều cao khung hình tính bằng pixel thật, để cỡ điểm sáng không đổi theo màn hình. */ pointScale: { value: 900 } };
 
-export const solidMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+/** Nét gãy của low-poly đến từ pháp tuyến phẳng tính sẵn (`facet`), không dùng `flatShading`: đạo hàm màn hình trên tam giác quá nhỏ cho ra điểm ảnh hỏng. */
+export const solidMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 /** Vật liệu cho cửa giấy, đèn lồng: tối vào ban ngày, tự sáng về đêm. */
-export const glowMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+export const glowMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
 glowMaterial.onBeforeCompile = (s) => {
   s.uniforms.uGlow = shared.glow;
   s.fragmentShader = s.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uGlow;')
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vec3(1.0, .82, .56) * uGlow * 1.7;');
 };
+
+/** Tính lại pháp tuyến theo từng mặt tam giác. Hình không được có chỉ mục (index). */
+export function facet(g: THREE.BufferGeometry) { g.computeVertexNormals(); return g; }
 
 /** Biển hiệu tự sáng nhẹ ban ngày, rực lên về đêm. */
 function signMaterial(tex: THREE.Texture) {
@@ -195,7 +199,7 @@ export class Kit {
   finish(): THREE.Group {
     for (const [list, mat] of [[this.solid, solidMaterial], [this.glow, glowMaterial]] as const) {
       if (!list.length) continue;
-      const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
+      const mesh = new THREE.Mesh(facet(mergeGeometries(list)!), mat);
       mesh.castShadow = mesh.receiveShadow = true;
       this.group.add(mesh);
       list.length = 0;

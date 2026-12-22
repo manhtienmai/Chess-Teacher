@@ -38,8 +38,11 @@ export interface Viewpoint {
 }
 export type V3 = [number, number, number];
 
+/** Chỗ đứng. `pitch` âm: vừa tới đã ngước nhìn lên. */
+export interface Place { x: number; z: number; yaw: number; level?: number; pitch?: number }
+
 /** Cửa, thang máy: đưa người chơi tới chỗ khác trong cùng vùng. */
-export interface Gate { id: string; ja: string; romaji: string; vi: string; to: { x: number; z: number; yaw: number; level?: number }; /** Câu thông báo khi đi, ví dụ thang máy. */ say?: { ja: string; romaji: string; vi: string }; seconds?: number }
+export interface Gate { id: string; ja: string; romaji: string; vi: string; to: Place; /** Câu thông báo khi đi, ví dụ thang máy. */ say?: { ja: string; romaji: string; vi: string }; seconds?: number }
 
 /** Chuyến đi ngắm cảnh (thuyền, cáp treo). Người chơi ngồi trên `object` đang chạy dọc `curve`. */
 export interface Ride {
@@ -50,13 +53,15 @@ export interface Ride {
   /** Chỗ ngồi trong hệ toạ độ của object. */
   seat: V3;
   /** Chỗ đặt chân sau khi xuống. */
-  end: { x: number; z: number; yaw: number; level?: number };
+  end: Place;
+  /** Hướng nhìn ban đầu so với mũi thuyền, radian. */
+  yaw?: number;
   /** Khoảng cách camera khi ngồi trên thuyền. */
   dist?: number;
 }
 
 export interface Shot { from: V3; at: V3; fov?: number }
-export interface Ambience { wind?: number; water?: number; city?: number; birds?: number; insects?: number }
+export interface Ambience { wind?: number; water?: number; city?: number; birds?: number; insects?: number; /** Chuông gió dưới mái tháp, mái chùa. */ chime?: number }
 /** Hiệu ứng âm thanh khi khám phá một vật. */
 export type Cue = 'bell' | 'bonsho' | 'meow' | 'train' | 'chime' | 'splash' | 'horn';
 
@@ -76,12 +81,14 @@ export abstract class Region {
   readonly rides = new Map<string, Ride>();
   /** Các khung hình giới thiệu khi lần đầu tới đây (camera lướt qua lần lượt). */
   intro: Shot[] = [];
-  spawn = { x: 0, z: 0, yaw: 0 };
+  spawn: Place = { x: 0, z: 0, yaw: 0 };
   /** Buổi khi vừa tới. */
   arrival = 0;
   /** Giới hạn đi lại trên mặt đất. */
   limits = { x0: -60, x1: 60, z0: -60, z1: 60 };
   ambience: Ambience = { wind: 1 };
+  /** Phát một hiệu ứng âm thanh, trễ `delay` giây (tiếng chuông vang đúng lúc chày chạm). Game gắn vào khi tới vùng. */
+  play: (cue: Cue, delay?: number) => void = () => {};
   /** Tầng hiện tại của người chơi. */
   level = 0;
   readonly petals: Petals;
@@ -244,7 +251,7 @@ export abstract class Region {
     const steps = 18;
     for (let i = 2; i <= steps; i++) {
       const t = (want * i) / steps, x = origin.x + dir.x * t, y = origin.y + dir.y * t, z = origin.z + dir.z * t;
-      if (this.colliders.some((c) => (c.level ?? 0) === this.level && c.h > 2.5 && y < c.h && x > c.x0 - 0.35 && x < c.x1 + 0.35 && z > c.z0 - 0.35 && z < c.z1 + 0.35)) return Math.max(0.6, (want * (i - 1)) / steps);
+      if (this.colliders.some((c) => (c.level ?? 0) === this.level && c.h > origin.y + 1 && y < c.h && x > c.x0 - 0.35 && x < c.x1 + 0.35 && z > c.z0 - 0.35 && z < c.z1 + 0.35)) return Math.max(0.6, (want * (i - 1)) / steps);
     }
     return want;
   }

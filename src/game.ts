@@ -12,8 +12,8 @@ import { Post } from './render/post';
 import { DETAIL_LAYER, quality } from './render/quality';
 import { $, Left, UI } from './ui/ui';
 import { DECOR, Garden, decorById, type DecorItem } from './world/garden';
-import { shared } from './world/kit';
-import type { Region, Ride, Spot, Viewpoint } from './world/region';
+import { FONT, shared } from './world/kit';
+import type { Place, Region, Ride, Spot, Viewpoint } from './world/region';
 import { LINE, regionById, type RegionId } from './world/regions';
 import type Town from './world/regions/town';
 import { GARDEN } from './world/regions/town-layout';
@@ -30,6 +30,8 @@ const CHOICES = {
 };
 
 type Mode = 'title' | 'play' | 'talk' | 'card' | 'sheet' | 'trip' | 'film' | 'view' | 'ride';
+/** Tải trước phông cho chữ trên biển hiệu của một vùng, chờ tối đa 2,5 giây. */
+const glyphs = (text = '') => text ? Promise.race([Promise.allSettled([`48px ${FONT.display}`, `700 32px ${FONT.body}`].map((f) => document.fonts.load(f, text))), wait(2500)]) : null;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Game {
@@ -68,6 +70,7 @@ export class Game {
 
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('view'), antialias: true, powerPreference: 'high-performance' });
+    this.renderer.info.autoReset = false; // đếm trọn một khung hình: bóng đổ, ảnh soi nước và cảnh chính
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.post = new Post(this.renderer);
@@ -103,6 +106,7 @@ export class Game {
   }
 
   private draw() {
+    this.renderer.info.reset();
     if (quality.post) this.post.render(this.region.scene, this.rig.camera);
     else { this.renderer.setRenderTarget(null); this.renderer.render(this.region.scene, this.rig.camera); }
     if (this.wantPhoto) { this.wantPhoto = false; this.developPhoto(); }
@@ -182,7 +186,7 @@ export class Game {
     if (this.player.air === 0) this.vy = 0;
     this.pos.y = lerp(this.pos.y, g, damp(16, dt));
     this.player.root.position.set(this.pos.x, this.pos.y + this.player.air, this.pos.z);
-    this.player.root.visible = !this.view && this.mode !== 'film' && !(this.rig.firstPerson && this.mode === 'play');
+    this.player.root.visible = !this.view && this.mode !== 'film' && !(this.mode === 'play' && (this.rig.firstPerson || this.rig.position.distanceTo(this.player.root.position.clone().setY(this.pos.y + 1.25)) < 0.95));
     this.player.update(dt, speed, heading);
   }
 
@@ -201,6 +205,7 @@ export class Game {
   /** Dỡ vùng cũ, dựng vùng mới và đặt người chơi vào ga. */
   private async enter(id: RegionId, stage?: new (lite: boolean) => Region) {
     const Build = stage ?? (await regionById[id].load()).default;
+    await glyphs(regionById[id].glyphs);
     this.region?.scene.remove(this.player.root);
     for (const n of this.npcs.values()) n.av.release();
     this.npcs.clear();
@@ -230,16 +235,17 @@ export class Game {
     this.areaId = '';
     this.near = null;
     this.sound.ambience(w.ambience);
+    w.play = (cue, delay = 0) => { if (delay) setTimeout(() => { if (this.region === w) this.sound.cue(cue); }, delay * 1000); else this.sound.cue(cue); };
     this.markWords();
   }
 
-  private place(p: { x: number; z: number; yaw: number; level?: number }) {
+  private place(p: Place) {
     this.region.level = p.level ?? 0;
     this.region.onLevel(this.region.level);
     this.pos.set(p.x, this.region.ground(p.x, p.z), p.z);
     this.player.facing = p.yaw + Math.PI;
     this.rig.yaw = p.yaw;
-    this.rig.pitch = 0.16;
+    this.rig.pitch = p.pitch ?? 0.16;
     this.rig.cut();
   }
 
@@ -324,6 +330,7 @@ export class Game {
     this.setMode('ride');
     this.ui.rideBar(r, () => this.endRide());
     this.rig.dist = r.dist ?? 6;
+    if (r.yaw !== undefined) { const g = r.curve.getTangentAt(0); this.rig.yaw = Math.atan2(-g.x, -g.z) + r.yaw; }
     this.rig.pitch = 0.14;
   }
   private updateRide(dt: number) {
@@ -768,7 +775,7 @@ export class Game {
     ratio: (r: number) => { this.ratio = r; this.resize(); },
     hud: (on: boolean) => { document.body.classList.toggle('scenic', !on); },
     tick: (s: number) => { for (let i = 0; i < s * 30; i++) this.update(1 / 30); },
-    info: () => ({ mode: this.mode, here: this.here, level: this.region.level, pos: this.pos.toArray().map((v) => +v.toFixed(2)), near: this.near?.id, tier: quality.tier, ratio: this.ratio, calls: (quality.post ? this.post.stats : this.renderer.info.render).calls, triangles: (quality.post ? this.post.stats : this.renderer.info.render).triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures }),
+    info: () => ({ mode: this.mode, here: this.here, level: this.region.level, pos: this.pos.toArray().map((v) => +v.toFixed(2)), near: this.near?.id, tier: quality.tier, ratio: this.ratio, calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures }),
     interact: () => this.interact(),
     travel: (id: RegionId) => this.travel(id),
     text: plain,

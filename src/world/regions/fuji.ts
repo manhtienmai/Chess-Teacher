@@ -45,7 +45,6 @@ export default class Fuji extends Region {
 
   constructor(lite: boolean) {
     super(lite, FUJI_SKY);
-    this.petals.mesh.renderOrder = 4; // cánh hoa bay vẽ sau mặt nước, nếu không sẽ hoà với đáy hồ tối
     this.spawn = { x: 0, z: 39, yaw: 0 };
     this.arrival = 0;
     this.limits = { x0: -196, x1: 140, z0: -40, z1: 136 };

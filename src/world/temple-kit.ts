@@ -64,7 +64,7 @@ function nightBake(s: Program, cloth: boolean) {
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nvec3 lamp = diffuseColor.rgb * vNight * max(uGlow, .07);\ntotalEmissiveRadiance += lamp / (1. + .85 * max(dot(lamp, vec3(.3, .55, .15)) - .35, 0.));');
 }
 /** Gỗ, đá, ngói: màu đỉnh + ánh đèn đêm nướng sẵn trong `aNight`. */
-export const templeMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+export const templeMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
 templeMaterial.onBeforeCompile = (s) => nightBake(s, false);
 templeMaterial.userData.shared = true;
 
