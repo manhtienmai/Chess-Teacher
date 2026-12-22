@@ -149,7 +149,7 @@ const haruAgain: Script = async (t) => {
 
 export const fuji: RegionContent = {
   words, npcs,
-  goal: (t) => (t.hasStamp('fuji') || !t.flag(ASKED) ? null : t.flag(COUNTED) ? { text: 'Quay lại kể cho Minato: có mấy chiếc thuyền trắng?', npc: 'fj-minato' } : { text: 'Ra cuối cầu tàu, đếm những chiếc thuyền thiên nga trắng' }),
+  goal: (t) => (t.hasStamp('fuji') || !t.flag(ASKED) ? null : t.flag(COUNTED) ? { text: 'Quay lại kể cho Minato: có mấy chiếc thuyền trắng?', npc: 'fj-minato' } : { text: 'Ra cuối cầu tàu, đếm những chiếc thuyền thiên nga trắng', spot: 'fj-hakucho' }),
   afterInspect: (w, t) => {
     if (w.id !== 'fj-hakucho' || !t.flag(ASKED) || t.flag(COUNTED)) return null;
     t.setFlag(COUNTED);

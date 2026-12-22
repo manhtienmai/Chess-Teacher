@@ -47,7 +47,7 @@ const npcs: NpcSpec[] = [
       }
       await greet(t, 'cô hướng dẫn viên');
       await t.say({ ja: '{東京|とうきょう}タワーへ ようこそ。', romaji: 'Tōkyō Tawā e yōkoso.', vi: 'Chào mừng bạn đến với Tháp Tokyo.' });
-      await t.say({ ja: '{鯉|こい}のぼりを {見|み}て ください。{全部|ぜんぶ}で {何匹|なんびき}ですか。', romaji: 'Koinobori o mite kudasai. Zenbu de nanbiki desu ka.', vi: 'Bạn nhìn đàn cờ cá chép xem. Có tất cả bao nhiêu con?' });
+      await t.say({ ja: '{鯉|こい}のぼりを {見|み}てください。{全部|ぜんぶ}で {何匹|なんびき}ですか。', romaji: 'Koinobori o mite kudasai. Zenbu de nanbiki desu ka.', vi: 'Bạn nhìn đàn cờ cá chép xem. Có tất cả bao nhiêu con?' });
       await t.choose('Số cá đúng bằng số mét của tháp. Chưa nhớ thì nhấn Esc, ra xem tấm bảng khung đỏ ở quảng trường rồi quay lại.', [
         { ja: '{三十三匹|さんじゅうさんびき}です。', romaji: 'Sanjūsan-biki desu.', vi: '33 con ạ.', why: '三十三 là 33. Tháp cao hơn thế nhiều: số trăm là 百 (hyaku).' },
         { ja: '{百三十三匹|ひゃくさんじゅうさんびき}です。', romaji: 'Hyaku sanjūsan-biki desu.', vi: '133 con ạ.', why: '百三十三 là 133. Thử xem lại con số ở đỉnh tháp trên tấm bảng.' },
@@ -101,7 +101,7 @@ const npcs: NpcSpec[] = [
         { ja: 'すみません、いくらですか。', romaji: 'Sumimasen, ikura desu ka.', vi: 'Xin lỗi, bao nhiêu tiền ạ?', why: 'いくらですか dùng để hỏi giá. Haruto đang mời bạn, không bán gì cả.' },
       ]);
       await t.say({ ja: 'お{団子|だんご}を どうぞ。', romaji: 'Odango o dōzo.', vi: 'Mời bạn ăn bánh dango.' });
-      await t.say({ ja: 'ところで、タワーを {見|み}て ください。お{寺|てら}は {右|みぎ}ですか、{左|ひだり}ですか。', romaji: 'Tokoro de, tawā o mite kudasai. Otera wa migi desu ka, hidari desu ka.', vi: 'À này, bạn nhìn về phía tháp xem. Chùa ở bên phải hay bên trái?' });
+      await t.say({ ja: 'ところで、タワーを {見|み}てください。お{寺|てら}は {右|みぎ}ですか、{左|ひだり}ですか。', romaji: 'Tokoro de, tawā o mite kudasai. Otera wa migi desu ka, hidari desu ka.', vi: 'À này, bạn nhìn về phía tháp xem. Chùa ở bên phải hay bên trái?' });
       await t.choose('Quay mặt về phía tháp. Mái chùa nằm bên nào?', [
         { ja: '{右|みぎ}です。', romaji: 'Migi desu.', vi: 'Bên phải ạ.', why: '右 (migi) là bên phải, phía đó là bãi cỏ và hàng cây xanh. Mái ngói lớn nằm phía bên kia.' },
         { ja: '{左|ひだり}です。', romaji: 'Hidari desu.', vi: 'Bên trái ạ.', ok: true },
@@ -119,5 +119,5 @@ export const tower: RegionContent = {
   words, npcs,
   afterInspect: (w, t) => { if (ALOFT.includes(w.id)) t.setFlag('tower:aloft'); return null; },
   // Lời chia tay của Aoi là "lên trên nhé": nhiệm vụ kế tiếp đưa người chơi vào thang máy ngay sau lưng cô
-  goal: (t) => (t.hasStamp('tawa') && !t.flag('tower:aloft') ? { text: 'Vào thang máy cạnh Aoi, lên đài quan sát 150 m', npc: 'aoi' } : null),
+  goal: (t) => (t.hasStamp('tawa') && !t.flag('tower:aloft') ? { text: 'Vào thang máy cạnh Aoi, lên đài quan sát 150 m', spot: 'g-up' } : null),
 };

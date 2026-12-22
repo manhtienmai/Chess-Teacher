@@ -17,7 +17,7 @@ import { cascade, petalRafts } from './temple-pond';
 import { Reveal, followSlope, underEaves, underGate } from './temple-camera';
 import { LampPool, courtMap, fallenPetals, flagstones, kerbs, petalled, ribbons, type Court } from './temple-ground';
 import * as L from './temple-layout';
-import { Birds, Gust, Visitors, sandoMesh } from './temple-life';
+import { Birds, Gust, sandoMesh } from './temple-life';
 import { Detail } from './temple-lod';
 import * as D from './temple-props';
 import { BOX, farGround, mist, valley } from './temple-valley';
@@ -60,8 +60,8 @@ export default class Temple extends Region {
   private skyStair!: T.Stair;
   private floors: T.Floor[] = [];
   /** Khách dưới sân chùa, và khách trên thềm đá, sân tháp, đài ngắm. */
-  private below!: Visitors;
-  private above!: Visitors;
+  private below!: Crowd;
+  private above!: Crowd;
   private reveal = new Reveal(EYE, VISTA);
   private gust = new Gust(140, new THREE.Box3(new THREE.Vector3(-74, 44, -196), new THREE.Vector3(6, 60, -168)));
   /** Camera đang đi theo sau người chơi (không phải điểm ngắm, phim, trò chuyện). */
@@ -77,7 +77,6 @@ export default class Temple extends Region {
   private tower!: Kit;
   private detail = new Detail();
   private trees: BloomSpot[] = [];
-  private orchard!: Orchard;
   /** Bản đồ khoảng cách của ba mặt sân; nằm trong uniform nên phải tự giải phóng. */
   private maps: THREE.Texture[] = [];
 
@@ -402,7 +401,7 @@ export default class Temple extends Region {
     const town = valley(lite);
     this.scene.add(noMirror(town.group));
     this.glows(town.lamps, '#ffb066', 0.75);
-    const orchard = this.orchard = new Orchard((x, z) => this.height(x, z), lite, this.detail);
+    const orchard = new Orchard((x, z) => this.height(x, z), lite, this.detail);
     orchard.somei([...trees, ...town.blossoms.filter((_, i) => !lite || i % 2).map((b) => ({ ...b, far: true, speck: true, lit: 0.3 }))]);
     orchard.hero({ ...L.HERO, s: 1, tint: '#ffdde6', lit: 1.0, y: L.COURT, ry: 0 }, (_x, z) => (z < -3.0 ? 2.9 : 0));
     this.scene.add(orchard.group);
@@ -544,7 +543,7 @@ export default class Temple extends Region {
   // ——— Người, chim ———
   private buildLife() {
     const height = (x: number, z: number) => this.ground(x, z), { lite } = this, [a, b, c] = L.RESTS, S = L.STAIR, P = L.PLATE;
-    this.below = new Visitors(new Crowd({
+    this.below = new Crowd({
       seed: 5, lite, yukata: 0.62, umbrella: 0.2, backpack: 0.15, height,
       walks: [{ pts: [[0, 60], [0, 52], [0, 43]], w: 4.4, count: 4 }, { pts: [[0, 28], [0, 16.4]], w: 4, count: 4 }, { pts: [[-2.4, -8], [-2, -16], [-3.4, -26], [-10, -29.6], [-16, -30.6]], w: 1.8, count: 3 }],
       standers: [
@@ -552,20 +551,20 @@ export default class Temple extends Region {
         { x: -4.4, z: 7.2, face: 2.6, pose: 'photo' }, { x: -1.8, z: -23.4, face: 0.6, yukata: true }, { x: 13, z: -25.6, face: 1.4, yukata: true },
         ...gazers(3, 26.6, -31.4, 1.3, [L.HERO.x, L.HERO.z], 4),
       ],
-    }));
+    });
     // Lên cao vẫn có người: nghỉ chân trên thềm, chắp tay trước tượng Jizō, ngước nhìn tháp, và cả đài ngắm cùng quay ra núi Phú Sĩ
-    this.above = new Visitors(new Crowd({
+    this.above = new Crowd({
       seed: 14, lite, yukata: 0.5, umbrella: 0, backpack: 0.2, height,
       walks: [{ pts: [[S.x - 0.8, S.z0 - 3], [S.x - 0.8, b], [S.x - 0.8, S.z1 - 1.4]], w: 0.4, count: 2 }],
       standers: [
         { x: P.x0 + 2.4, z: P.z1 - 0.85, face: 0.1, pose: 'photo', yukata: true }, { x: P.x0 + 3.2, z: P.z1 - 0.95, face: -0.2, pose: 'point', yukata: true },
-        { x: P.x0 + 5.2, z: P.z1 - 0.8, face: 0.05, pose: 'look', yukata: false }, { x: P.x0 + 5.9, z: P.z1 - 1.0, face: -0.1, yukata: true },
+        { x: P.x0 + 5.2, z: P.z1 - 0.8, face: 0.05, pose: 'look', yukata: false, child: true }, { x: P.x0 + 5.9, z: P.z1 - 1.0, face: -0.1, yukata: true },
         { x: -38.4, z: P.tier[1] + 0.56, face: 0.08, pose: 'sit', lift: 0.05, yukata: true }, { x: -30.6, z: P.tier[1] + 0.56, face: -0.12, pose: 'sit', lift: 0.05, yukata: false },
         { x: S.x + 4.36, z: a + 0.4, face: -Math.PI / 2, pose: 'sit', lift: 0.08, yukata: false }, { x: S.x - 2.9, z: b + 0.9, face: 0.1, pose: 'photo', yukata: false }, { x: S.x - 3.6, z: b + 0.7, face: -0.05, pose: 'look', yukata: true }, { x: S.x - 2.9, z: c + 0.2, face: -Math.PI / 2, yukata: true },
         { x: -45, z: -155.4, face: 2.6, pose: 'look', yukata: true }, { x: -44.2, z: -154.9, face: 2.5, pose: 'photo', yukata: false },
       ],
-    }), [2 + (lite ? 0 : 2)]);
-    for (const v of [this.below, this.above]) { v.crowd.block(this); this.scene.add(noMirror(v.crowd.group)); }
+    });
+    for (const v of [this.below, this.above]) { v.block(this); this.scene.add(noMirror(v.group)); }
     this.birds = new Birds(lite ? 10 : 20);
     this.scene.add(this.birds.mesh);
   }
@@ -595,7 +594,6 @@ export default class Temple extends Region {
   update(dt: number, player: THREE.Vector3, focus?: THREE.Vector3, eye?: THREE.Vector3) {
     this.eye.copy(eye ?? player);
     this.detail.update(this.eye);
-    this.orchard.update();
     this.follow = false;
     if (focus) {
       // Khi máy đi theo người chơi, tâm bóng đổ cách nhân vật đúng 0,62 tầm bóng; ở điểm ngắm và phim thì tính từ ống kính
@@ -617,7 +615,7 @@ export default class Temple extends Region {
     for (const j of this.jizo) j.update(dt);
     const close = Math.hypot(this.eye.x - L.POND.x, this.eye.z - L.POND.z) < 46 && this.eye.y < 30;
     this.ponds[0].visible = close; this.ponds[1].visible = !close;
-    for (const [v, on] of [[this.below, this.eye.z > -75], [this.above, this.eye.z < -56]] as const) { v.crowd.group.visible = on; if (on) v.update(dt, player, this.eye); }
+    for (const [v, on] of [[this.below, this.eye.z > -75], [this.above, this.eye.z < -56]] as const) { v.group.visible = on; if (on) v.update(dt, player); }
     this.reveal.step(dt, player, this.framed);
     this.framed = false;
     this.gust.mesh.visible = this.eye.z < -110;

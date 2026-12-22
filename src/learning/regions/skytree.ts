@@ -116,5 +116,5 @@ const ACROSS = ['ue', 'shashin', 'shita', 'machi', 'saka'];
 export const skytree: RegionContent = {
   words, npcs,
   afterInspect: (w, t) => { if (ACROSS.includes(w.id)) t.setFlag('skytree:across'); return null; },
-  goal: (t) => (t.hasStamp('sumida') && !t.flag('skytree:across') ? { text: 'Đi thuyền qua sông rồi lên tháp Skytree' } : null),
+  goal: (t) => (t.hasStamp('sumida') && !t.flag('skytree:across') ? { text: 'Đi thuyền qua sông rồi lên tháp Skytree', spot: 'g-up' } : null),
 };

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { noise2, rng } from '../../core/math';
 import { DETAIL_LAYER } from '../../render/quality';
-import type { Crowd } from '../crowd';
 import { canvasTexture, shared } from '../kit';
 
 /** Vài đàn chim lượn quanh núi, vỗ cánh hoàn toàn trên GPU. */
@@ -59,25 +58,6 @@ export function sandoMesh(height: (x: number, z: number) => number): THREE.Mesh<
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }));
   m.receiveShadow = true;
   return m;
-}
-
-// ——— Khách tham quan ———
-const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
-/** Đám đông của chùa, có vài em nhỏ. `kids`: thứ tự của các em trong `crowd.people`. */
-export class Visitors {
-  private m = new THREE.Matrix4();
-  private small = new THREE.Vector3(0.68, 0.68, 0.68);
-  constructor(readonly crowd: Crowd, private kids: number[] = []) {}
-  private mesh(set: 0 | 1) { return this.crowd.group.children.find((c) => c.name === (set ? 'crowd-yukata' : 'crowd-casual')) as THREE.InstancedMesh | undefined; }
-  update(dt: number, player: THREE.Vector3, eye: THREE.Vector3) {
-    this.crowd.update(dt, player);
-    // Vật liệu của đám đông tự tan dần khi sát ống kính; phần còn lấm tấm cuối cùng thì ẩn hẳn
-    for (const p of this.crowd.people) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 1.9) this.mesh(p.set)?.setMatrixAt(p.slot, HIDDEN);
-    for (const i of this.kids) {
-      const p = this.crowd.people[i], mesh = p && this.mesh(p.set);
-      if (mesh) { mesh.getMatrixAt(p.slot, this.m); mesh.setMatrixAt(p.slot, this.m.scale(this.small)); }
-    }
-  }
 }
 
 /** Một làn gió cuốn cánh hoa bay ngang trước đài ngắm. */

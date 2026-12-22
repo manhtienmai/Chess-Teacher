@@ -1,6 +1,18 @@
 # さくら町 Sakura Machi
 
-Game web 3D học tiếng Nhật. Bạn tạo nhân vật, dạo chơi trong một thị trấn dưới chân núi Phú Sĩ, trò chuyện với người dân bằng tiếng Nhật và trang trí khu vườn của riêng mình. Chạy ngay trên trình duyệt (máy tính và điện thoại), không cần cài đặt.
+Game web 3D học tiếng Nhật. Bạn tạo nhân vật, sống trong một thị trấn dưới chân núi Phú Sĩ, rồi lên tàu đi thăm những phong cảnh nổi tiếng của Nhật Bản. Chạy ngay trên trình duyệt (máy tính và điện thoại), không cần cài đặt.
+
+## Tuyến tàu
+
+| Ga | Có gì |
+| --- | --- |
+| 桜町 Thị trấn Hoa Anh Đào | Phố nhỏ, quán mì, ao cá chép, đền Inari, khu vườn của bạn, pháo hoa |
+| 河口湖 Hồ Kawaguchi và núi Phú Sĩ | Núi soi bóng xuống hồ, đường hoa ven hồ, cổng torii giữa trời, du thuyền 遊覧船 |
+| 桜寺 Chùa Sakura | Hội hoa trước cổng chùa, thềm đá, vườn đá, tháp năm tầng và núi Phú Sĩ trong một khung hình |
+| 東京タワー Tháp Tokyo | Phố đèn, công viên Shiba, chùa cổ, khe phong, đài quan sát 150 m với sàn kính |
+| スカイツリー Tokyo Skytree | Cổng Kaminarimon, phố Nakamise, thuyền đèn trên sông Sumida, đài 350 m và hành lang kính 450 m |
+
+Tổng cộng 87 từ vựng, 13 nhân vật trò chuyện được, 35 điểm ngắm cảnh 絶景 và 8 con dấu. Cảnh nào cũng có bốn buổi: sáng, trưa, chiều tà và đêm.
 
 ## Chạy thử
 
@@ -15,43 +27,54 @@ npm run build:single   # gom thành một file HTML duy nhất trong dist-single
 | --- | --- |
 | `W A S D` / mũi tên | Đi (giữ `Shift` để chạy) |
 | `Space` | Nhảy |
-| `E` | Khám phá, trò chuyện, đặt đồ |
-| Kéo chuột, lăn chuột | Xoay, phóng to |
-| `T` `B` `M` `O` `G` | Đổi buổi, sổ từ vựng, con dấu, cài đặt, trang trí vườn |
+| `E` | Khám phá, trò chuyện, ngắm cảnh, đặt đồ |
+| Kéo chuột, lăn chuột | Xoay, phóng to. Phóng hết cỡ để nhìn qua mắt nhân vật |
+| `P` | Chụp bưu ảnh khi đang ngắm cảnh |
+| `V` `T` `B` `M` `O` `G` | Bản đồ tuyến tàu, đổi buổi, sổ từ vựng, con dấu và bưu ảnh, cài đặt, trang trí vườn |
 
-Trên điện thoại: kéo nửa trái màn hình để đi, nửa phải để xoay.
+Trên điện thoại: kéo nửa trái màn hình để đi, nửa phải để xoay, chụm hai ngón để phóng to.
+
+Phần Cài đặt có ba mức đồ họa. "Tự động" chọn mức vừa phải cho điện thoại và tự giảm hiệu ứng khi máy chạy chậm.
 
 ## Cách học trong game
 
-- **Từ vựng gắn với vật thật**: 28 từ nằm ngay trên cảnh vật (cổng torii, đèn lồng, cá chép...), thêm 1 từ mở ra khi gom đủ con dấu. Thẻ từ có furigana, romaji, câu ví dụ, phát âm và **âm Hán Việt**, giúp người Việt nhớ kanji nhanh hơn.
-- **Cảnh vật là đề bài**: chào hỏi phải đúng theo giờ trong game, đếm cá phải nhìn xuống ao, và có lúc phải nghe hiểu lời nhờ để làm theo.
-- **Bốn cuộc trò chuyện**: Hana (chào hỏi, giới thiệu), Kenji (gọi món, giá tiền), Sora (đếm, màu sắc), thầy coi đền (nghe và làm theo).
+- **Từ vựng gắn với vật thật**: mỗi từ nằm ngay trên cảnh vật (cổng torii, đèn lồng, thuyền, thang máy...). Thẻ từ có furigana, romaji, câu ví dụ, phát âm và **âm Hán Việt**, giúp người Việt nhớ kanji nhanh hơn.
+- **Cảnh vật là đề bài**: chào hỏi phải đúng theo giờ trong game, đếm cá phải nhìn xuống ao, đếm thuyền phải ra tận cầu tàu, và có lúc phải nghe hiểu lời nhờ để làm theo.
 - **Ôn tập**: câu hỏi ưu tiên từ còn yếu. Trả lời đúng nhận cánh hoa để mua đồ trang trí vườn.
+- **Mũi tên chỉ đường** dẫn theo lối đi thật tới việc nên làm tiếp, kể cả khi phải đi thuyền hay thang máy.
 
 ## Công nghệ
 
-Three.js + TypeScript + Vite. Toàn bộ mô hình, chất liệu và âm thanh được tạo bằng code, không có file 3D hay nhạc cần tải. Giọng đọc dùng Web Speech API của trình duyệt.
+Three.js, TypeScript và Vite. Toàn bộ mô hình, chất liệu và âm thanh được tạo bằng code, không có file 3D hay nhạc cần tải; mỗi vùng đất chỉ được tải khi người chơi đi tới. Giọng đọc dùng Web Speech API của trình duyệt.
 
 ```
 src/
-  game.ts               vòng lặp, camera, nhiệm vụ, HUD
-  characters/avatar.ts  nhân vật và hoạt hình
-  world/                địa hình, bầu trời, cây cối, nhà cửa, vườn
-  world/layout.ts       bản đồ: vị trí, đường đi, độ cao
-  learning/words.ts     từ vựng
-  learning/dialogues.ts kịch bản hội thoại
-  core/                 âm thanh, điều khiển, lưu tiến trình
-  ui/                   giao diện
+  game.ts                 vòng lặp chính, chế độ chơi, nhiệm vụ, HUD
+  play/                   camera (đi theo, trò chuyện, ngắm cảnh, giới thiệu) và người dẫn đường
+  render/                 hậu kỳ HDR, mặt nước soi bóng, mức đồ họa
+  characters/avatar.ts    nhân vật và hoạt hình
+  world/region.ts         lớp nền của một vùng đất: va chạm, điểm tương tác, thang máy, thuyền
+  world/regions/          năm vùng đất và tuyến tàu (index.ts)
+  world/landmarks/        núi Phú Sĩ, tháp năm tầng, Tháp Tokyo, Skytree
+  world/                  bầu trời, cây cối, thành phố, đám đông, xe cộ, tàu, pháo hoa, bộ dựng hình
+  learning/regions/       từ vựng và hội thoại của từng vùng
+  core/                   âm thanh, điều khiển, lưu tiến trình
+  ui/                     giao diện
 ```
 
 ### Thêm nội dung
 
-- **Từ mới**: thêm một mục vào `learning/words.ts`, rồi đặt vị trí bằng `this.word('id', x, z)` trong `world/world.ts`. Furigana viết dạng `{駅|えき}`.
-- **Hội thoại mới**: thêm một NPC vào `learning/dialogues.ts` và ngoại hình của họ vào `NPC_LOOKS` trong `game.ts`.
+- **Từ mới**: thêm một mục vào `learning/regions/<vùng>.ts`, rồi đặt vị trí bằng `this.word('id', x, z)` trong file cùng tên ở `world/regions/`. Furigana viết dạng `{駅|えき}`. Mã từ không được trùng giữa các vùng.
+- **Hội thoại mới**: thêm một `NpcSpec` vào cùng file học, rồi đặt chỗ đứng và ngoại hình bằng `this.npcs.push({ id, x, z, face, look })`.
+- **Điểm ngắm cảnh**: gọi `this.view({ id, ja, romaji, vi, x, z, from, at, fov, best })`. `from` là chỗ đặt máy, `at` là điểm nhìn, `best` là buổi đẹp nhất (0 sáng, 1 trưa, 2 chiều, 3 đêm).
+- **Vùng đất mới**: viết một lớp kế thừa `Region` với `height()` và `area()`, thêm một dòng vào `LINE` trong `world/regions/index.ts` và một mục vào `CONTENT` trong `learning/content.ts`.
 - **Đồ trang trí mới**: thêm một dòng vào `DECOR` trong `world/garden.ts`.
+
+Ngân sách mỗi khung hình (tính cả bóng đổ và ảnh soi nước): tối đa 750 lệnh vẽ và 1,8 triệu tam giác trên máy tính; 420 lệnh và 900 nghìn tam giác trên điện thoại.
 
 ## Giới hạn hiện tại
 
 - Tiến trình lưu trong trình duyệt đang dùng, chưa đồng bộ giữa các máy.
 - Giọng đọc phụ thuộc vào giọng tiếng Nhật có sẵn trên thiết bị.
-- Nội dung ở mức sơ cấp (N5) và nên được giáo viên tiếng Nhật rà lại trước khi phát hành.
+- Khoảng cách và địa thế được thu gọn cho dễ dạo chơi, không phải bản đồ đúng tỉ lệ. Chùa Sakura là nơi hư cấu, lấy cảm hứng từ chùa Chureito.
+- Nội dung ở mức sơ cấp (N5, có vài mẫu câu N4) và nên được giáo viên tiếng Nhật rà lại trước khi phát hành.

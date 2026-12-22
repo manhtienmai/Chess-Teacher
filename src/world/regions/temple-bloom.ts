@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, noise2, rng } from '../../core/math';
-import { quality } from '../../render/quality';
 import { shared } from '../kit';
 import { V, type Blob } from '../nature';
 import type { Detail } from './temple-lod';
@@ -344,7 +342,7 @@ const PROJECT = 'vec4 mvPosition=viewMatrix*wPos; gl_Position=projectionMatrix*m
 
 function bloomMaterial() {
   const m = new THREE.MeshLambertMaterial({ map: atlas(), vertexColors: true, alphaTest: 0.38, alphaToCoverage: true, side: THREE.DoubleSide });
-  m.customProgramCacheKey = () => `tera-bloom:${m.alphaToCoverage}`;
+  m.customProgramCacheKey = () => 'tera-bloom';
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = shared.time; s.uniforms.uGlow = shared.glow; s.uniforms.uHero = shared.hero;
     s.vertexShader = s.vertexShader
@@ -411,9 +409,6 @@ export class Orchard {
   private shade = bloomShadow();
   constructor(private height: (x: number, z: number) => number, private lite: boolean, private detail: Detail) {}
 
-  /** Không hậu kỳ thì vẽ thẳng lên canvas: mép hoa bán trong suốt sẽ lộ nền trang thành viền trắng, nên chuyển về cắt cứng. */
-  update() { if (this.mat.alphaToCoverage !== quality.post) { this.mat.alphaToCoverage = quality.post; this.mat.needsUpdate = true; } }
-
   private plant(geo: THREE.BufferGeometry, spots: BloomSpot[], cell: number, name: string, o: { tints?: string[]; shadow?: number } = {}) {
     const { tints = PINKS, shadow = 0.4 } = o, cells = new Map<string, BloomSpot[]>(), up = V(0, 1, 0), q = new THREE.Quaternion(), m = new THREE.Matrix4();
     for (const s of spots) { const k = `${Math.floor(s.x / cell)},${Math.floor(s.z / cell)}`; (cells.get(k) ?? cells.set(k, []).get(k)!).push(s); }
@@ -468,5 +463,3 @@ export class Orchard {
   hero(s: BloomSpot, lowest: (x: number, z: number) => number) { this.plant(heroGeometry(this.lite, lowest), [s], 40, 'shidare'); }
 }
 
-/** Ghép nhiều hình cùng bộ thuộc tính. */
-export const merge = (l: THREE.BufferGeometry[]) => mergeGeometries(l)!;

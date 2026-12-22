@@ -1538,16 +1538,6 @@ export function brickApartment(k: StreetKit, o: { w?: number; d?: number; floors
   k.block(w + 0.2, d + 2.6, 0, 0, H);
   return H;
 }
-/** Cả dãy nhà phố dựng tự động dọc trục x, mặt tiền +Z nằm trên z = 0, dài `len` mét, tâm ở gốc. `mix` chọn các quán lần lượt. */
-export function streetWall(k: StreetKit, o: { len: number; seed?: number; depth?: number; floors?: [number, number]; mix?: ShopKind[]; collide?: boolean }) {
-  const { len, seed = 1, depth = 10, floors = [3, 7], mix = ['izakaya', 'cafe', 'ramen', 'books', 'bakery', 'shutter', 'florist', 'pharmacy'], collide } = o, r = rng(seed * 53 + 11);
-  for (let x = -len / 2, i = 0; x < len / 2 - 3; i++) {
-    let w = 5 + r() * 3.2; if (len / 2 - x - w < 4.5) w = len / 2 - x;
-    const n = floors[0] + Math.floor(r() * (floors[1] - floors[0] + 1)), d = depth * (0.86 + r() * 0.14);
-    k.at(x + w / 2, 0, -d / 2 - r() * 0.25, 0, () => zakkyo(k, { w: Math.min(w - 0.12, 9.5), d, floors: n, seed: seed * 17 + i, shop: mix[i % mix.length], collide, board: r() < 0.16 ? ['すし', 'カラオケ', 'ビール', 'ホテル'][i % 4] : undefined }));
-    x += w;
-  }
-}
 
 // ——— Đường phố ———
 export interface RoadSpec {

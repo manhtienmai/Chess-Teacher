@@ -1463,8 +1463,6 @@ function sanctuary(p: Pen, w: number, h: number, d: number, s: number) {
   p.light(0, h * 0.72, -d * 0.25, d * 2.1, 2.2); p.light(0, h * 0.5, -d * 0.42, d * 1.2, 1.1); for (const e of [-1, 1]) p.light(e * X * 0.62, h * 0.6, -d * 0.35, d * 1.4, 1.8);
 }
 
-/** Hòm công đức 賽銭箱, tâm đáy tại gốc. */
-export function offertoryBox(k: Kit, w = 2.4) { saisenBox(new Pen(k), w); }
 function saisenBox(p: Pen, w: number) {
   const h = w * 0.33, d = w * 0.38, c = '#6a4732';
   p.box(c, w * 0.94, h, d * 0.9, 0, 0, 0, { skip: 'd', taper: 1.06, to: '#7d5740' });
@@ -2541,13 +2539,6 @@ export function clayWall(k: Kit, len: number, o: WallSpec = {}) {
     });
   });
   if (block) k.block(len, 0.6, 0, 0, h);
-}
-/** Tường đất chạy theo các đỉnh [x, z] nối nhau (nên song song trục để khối chặn đúng). */
-export function clayWallPath(k: Kit, pts: [number, number][], o: WallSpec = {}) {
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [a, b] = [pts[i], pts[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    k.at((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2, Math.atan2(-(b[1] - a[1]), b[0] - a[0]), () => clayWall(k, L + (i + 2 < pts.length ? 0.3 : 0), { ...o, ends: [i === 0 && (o.ends?.[0] ?? true), i + 2 === pts.length && (o.ends?.[1] ?? true)] }));
-  }
 }
 
 // ——— Vườn khô ———

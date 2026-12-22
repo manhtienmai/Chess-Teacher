@@ -145,7 +145,7 @@ const ACCENTS = ['#d8432c', '#f2c85a', '#3f7f9a', '#f7f1e4', '#8b3f75', '#5f9a6a
 
 /** 'stand' đứng chơi, 'photo' giơ điện thoại, 'point' chỉ tay lên, 'look' ngước nhìn hoa hay tháp, 'sit' ngồi. */
 export type Pose = 'stand' | 'photo' | 'point' | 'look' | 'sit';
-export interface Stander { x: number; z: number; /** Hướng mặt (rad), 0 nhìn về +Z. */ face: number; pose?: Pose; /** Cao hơn mặt đất bao nhiêu (ngồi ghế: 0.44). */ lift?: number; yukata?: boolean }
+export interface Stander { x: number; z: number; /** Hướng mặt (rad), 0 nhìn về +Z. */ face: number; pose?: Pose; /** Cao hơn mặt đất bao nhiêu (ngồi ghế: 0.44). */ lift?: number; yukata?: boolean; /** Trẻ con. */ child?: boolean }
 export interface Walkway {
   /** Tim lối đi, toạ độ thế giới. Đường hở: tới cuối thì quay lại. */ pts: XZ[]; closed?: boolean;
   /** Bề rộng dành cho người đi (m). */ w?: number;
@@ -177,10 +177,10 @@ export class Crowd {
     this.height = o.height ?? (() => 0);
     type Dress = { top: string; bottom: string; hair: string; acc: string; skin: number; scale: number; bag: number; pose: number };
     const sets: Dress[][] = [[], []];
-    const add = (b: Partial<Body>, kimono: boolean, pose: number, shade: boolean) => {
+    const add = (b: Partial<Body>, kimono: boolean, pose: number, shade: boolean, child = false) => {
       const set = kimono ? 1 : 0, long = r() < (kimono ? 0.75 : 0.5), walking = b.walk !== undefined && b.walk >= 0;
       const bag = (shade ? ACC.umbrella : 0) | (!kimono && r() < backpack ? ACC.backpack : 0) | (long ? ACC.long : 0) | (pose === 1 ? ACC.phone : 0) | (!kimono && r() < 0.13 ? ACC.cap : 0);
-      sets[set].push({ top: kimono ? pick(YUKATA) : pick(TOPS), bottom: pick(BOTTOMS), hair: pick(HAIRS), acc: pick(ACCENTS), skin: r() * 0.55, scale: r() < 0.09 ? 0.72 + r() * 0.1 : 0.98 + r() * 0.16, bag, pose });
+      sets[set].push({ top: kimono ? pick(YUKATA) : pick(TOPS), bottom: pick(BOTTOMS), hair: pick(HAIRS), acc: pick(ACCENTS), skin: r() * 0.55, scale: (r() < 0.09 ? 0.72 + r() * 0.1 : 0.98 + r() * 0.16) * (child ? 0.7 : 1), bag, pose });
       this.people.push({ set, slot: sets[set].length - 1, walk: -1, s: 0, dir: 1, side: 0, home: 0, nudge: 0, v0: 0, v: 0, phase: r() * 6, x: 0, z: 0, face: 0, pose, lift: 0, look: 0, clock: r() * 20, reach: r() * 1.6, ...b });
       if (walking) { const p = this.people[this.people.length - 1]; p.v = b.v0 ?? 0; p.home = p.side; }
     };
@@ -193,7 +193,7 @@ export class Crowd {
         if (i < n && r() < 0.3) { add({ walk: k, s: s - 0.1 * dir, dir, side: side + (side > W * 0.24 ? -0.8 : 0.8), v0 }, kim ? r() < 0.8 : r() < 0.06, 0, false); i++; } // đi đôi
       }
     });
-    standers.slice(0, lite ? Math.ceil(standers.length * 0.6) : undefined).forEach((p) => add({ x: p.x, z: p.z, face: p.face, lift: p.lift ?? 0 }, p.yukata ?? r() < yukata, { stand: 0, photo: 1, point: 2, look: 3, sit: 4 }[p.pose ?? 'stand'], (p.pose ?? 'stand') === 'stand' && r() < umbrella));
+    standers.slice(0, lite ? Math.ceil(standers.length * 0.6) : undefined).forEach((p) => add({ x: p.x, z: p.z, face: p.face, lift: p.lift ?? 0 }, p.yukata ?? r() < yukata, { stand: 0, photo: 1, point: 2, look: 3, sit: 4 }[p.pose ?? 'stand'], (p.pose ?? 'stand') === 'stand' && r() < umbrella, p.child));
 
     const depth = shadowMaterial(), m4 = new THREE.Matrix4();
     sets.forEach((list, k) => {

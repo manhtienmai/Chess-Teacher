@@ -19,4 +19,3 @@ export const LINE: RegionInfo[] = [
   { id: 'skytree', ja: 'スカイツリー', kana: 'スカイツリー', romaji: 'Sukaitsurī', vi: 'Tokyo Skytree', blurb: 'Ngọn tháp 634 m bên bờ sông Sumida rợp hoa.', glyphs: '雷門風神浅草仲見世隅田吾妻橋屋形船川遊花見丸夜桜煎餅寿司茶寮団子天望回廊駅地下鉄酒金龍山小舟町', load: () => import('./skytree') },
 ];
 export const regionById = Object.fromEntries(LINE.map((r) => [r.id, r])) as Record<RegionId, RegionInfo>;
-if (import.meta.env.DEV) Object.assign(regionById, { lab: { ...LINE[0], id: 'lab', load: () => import('./lab') } }); // sân khấu thử nghiệm

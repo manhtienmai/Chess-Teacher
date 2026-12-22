@@ -8,8 +8,6 @@ export const GREET: Line[] = [
 const SKY = ['Đang là buổi sáng', 'Mặt trời đã lên đỉnh đầu', 'Trời sắp tối, đèn đã lên', 'Trời đã tối'];
 const WHY = ['おはようございます chỉ dùng buổi sáng.', 'こんにちは dùng ban ngày, khi trời còn sáng.', 'こんばんは dùng khi trời bắt đầu tối.'];
 
-/** Câu chào đúng với giờ hiện tại trong game. */
-export const greeting = (t: Talk): Line => GREET[Math.min(t.period, 2)];
 
 /** Chào hỏi theo giờ trong game: cảnh vật chính là gợi ý. */
 export async function greet(t: Talk, who: string) {

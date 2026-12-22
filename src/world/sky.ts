@@ -106,7 +106,7 @@ export class Sky {
           float s=dot(d,L);
           float near=pow(max(dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(L.x,0.,L.z)+1e-4)),0.),3.);
           c=mix(c,mix(uLow,uSun,.5)*1.04,near*smoothstep(.42,.0,y)*.4*(1.-uNight*.7));   // chân trời ấm về phía mặt trời
-          c=mix(c,uSun*1.05,smoothstep(.86,1.,s)*.35*(1.-uNight*.6));
+          c=mix(c,uSun*1.05,mix(smoothstep(.86,1.,s),pow(max(s,0.),26.),uNight)*.35*(1.-uNight*.6));
           vec2 g=d.xz/(d.y+.35)*90.; vec2 cell=floor(g); float st=h(cell);
           c+=uNight*smoothstep(.986,1.,st)*smoothstep(.32,.05,length(fract(g)-.5))*smoothstep(.06,.3,y)*(.7+.5*sin(uTime*2.+st*900.));
           float set=smoothstep(.62,.36,L.y)*(1.-uNight), disc=smoothstep(mix(.99785,.9973,set),mix(.9982,.99795,set),s);
