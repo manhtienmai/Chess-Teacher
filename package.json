@@ -1,0 +1,23 @@
+{
+  "name": "sakura-machi",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Game web 3D học tiếng Nhật: dạo chơi trong một thị trấn dưới chân núi Phú Sĩ.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && vite build --mode single",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

@@ -1,0 +1,245 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export interface Collider { x0: number; x1: number; z0: number; z1: number; h: number }
+export type Color = THREE.ColorRepresentation;
+
+/** Uniform dùng chung: thời gian chạy gió và độ sáng đèn ban đêm. */
+export const shared = { time: { value: 0 }, glow: { value: 0 } };
+
+export const solidMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+
+/** Vật liệu cho cửa giấy, đèn lồng: tối vào ban ngày, tự sáng về đêm. */
+export const glowMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+glowMaterial.onBeforeCompile = (s) => {
+  s.uniforms.uGlow = shared.glow;
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uGlow;')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vec3(1.0, .82, .56) * uGlow;');
+};
+
+const signMaterials = new Set<THREE.MeshLambertMaterial>();
+export function setSignGlow(v: number) {
+  for (const m of signMaterials) m.emissiveIntensity = 0.12 + v * 0.75;
+}
+
+/**
+ * Bộ "lego" dựng cảnh: mọi khối cùng vật liệu được gộp thành một mesh duy nhất,
+ * nhờ vậy cả thị trấn chỉ tốn vài lệnh vẽ và chạy được trên điện thoại.
+ */
+export class Kit {
+  readonly group = new THREE.Group();
+  readonly colliders: Collider[] = [];
+  /** Vị trí các bóng đèn, để gắn quầng sáng ban đêm. */
+  readonly lamps: { p: THREE.Vector3; r: number }[] = [];
+  private solid: THREE.BufferGeometry[] = [];
+  private glow: THREE.BufferGeometry[] = [];
+  private m = new THREE.Matrix4();
+
+  /** Vẽ trong hệ toạ độ con. */
+  at(x: number, y: number, z: number, ry: number, fn: () => void, scale = 1) {
+    const keep = this.m.clone();
+    this.m.multiply(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry),
+      new THREE.Vector3(scale, scale, scale),
+    ));
+    fn();
+    this.m.copy(keep);
+  }
+
+  put(geo: THREE.BufferGeometry, color: Color | null, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx, glow = false) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(name)) g.deleteAttribute(name);
+    if (color !== null) {
+      const c = new THREE.Color(color);
+      const n = g.attributes.position.count;
+      const arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) c.toArray(arr, i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    }
+    const local = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+      new THREE.Vector3(sx, sy, sz),
+    );
+    g.applyMatrix4(local.premultiply(this.m));
+    (glow ? this.glow : this.solid).push(g);
+  }
+
+  /** Hộp đặt trên mặt y. */
+  box(c: Color, w: number, h: number, d: number, x = 0, y = 0, z = 0, ry = 0) {
+    this.put(new THREE.BoxGeometry(w, h, d), c, x, y + h / 2, z, 0, ry);
+  }
+  /** Hộp xoay tự do quanh tâm. */
+  boxr(c: Color, w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
+    this.put(new THREE.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz);
+  }
+  lit(c: Color, w: number, h: number, d: number, x = 0, y = 0, z = 0) {
+    this.put(new THREE.BoxGeometry(w, h, d), c, x, y + h / 2, z, 0, 0, 0, 1, 1, 1, true);
+  }
+  /** Trụ đặt trên mặt y. */
+  cyl(c: Color, rTop: number, rBottom: number, h: number, x = 0, y = 0, z = 0, seg = 10) {
+    this.put(new THREE.CylinderGeometry(rTop, rBottom, h, seg), c, x, y + h / 2, z);
+  }
+  ball(c: Color, r: number, x: number, y: number, z: number, sx = 1, sy = sx, sz = sx, detail = 1) {
+    this.put(new THREE.IcosahedronGeometry(r, detail), c, x, y, z, 0, 0, 0, sx, sy, sz);
+  }
+  /** Ống nối hai điểm. */
+  rod(c: Color, r: number, a: [number, number, number], b: [number, number, number], seg = 6, r2 = r) {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+    const len = A.distanceTo(B);
+    const e = new THREE.Euler().setFromQuaternion(
+      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()),
+    );
+    const mid = A.add(B).multiplyScalar(0.5);
+    this.put(new THREE.CylinderGeometry(r2, r, len, seg), c, mid.x, mid.y, mid.z, e.x, e.y, e.z);
+  }
+
+  /** Đèn lồng giấy: thân sáng, hai nắp đen. */
+  lantern(c: Color, r: number, h: number, x: number, y: number, z: number) {
+    const pts: THREE.Vector2[] = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      pts.push(new THREE.Vector2(r * (0.62 + 0.38 * Math.sin(t * Math.PI)) * (i % 2 ? 0.965 : 1), (t - 0.5) * h));
+    }
+    this.put(new THREE.LatheGeometry(pts, 12), c, x, y, z, 0, 0, 0, 1, 1, 1, true);
+    this.cyl('#23201f', r * 0.62, r * 0.62, h * 0.08, x, y + h / 2 - 0.01, z, 12);
+    this.cyl('#23201f', r * 0.62, r * 0.62, h * 0.08, x, y - h / 2 - h * 0.07, z, 12);
+    this.lamp(x, y, z, r * 5);
+  }
+
+  lamp(x: number, y: number, z: number, r: number) {
+    this.lamps.push({ p: new THREE.Vector3(x, y, z).applyMatrix4(this.m), r });
+  }
+
+  /** Mái cong kiểu Nhật; sống mái chạy dọc trục x. */
+  roof(w: number, d: number, h: number, y: number, o: { lift?: number; sag?: number; a?: Color; b?: Color; under?: Color; z?: number; gable?: Color | null } = {}) {
+    const { lift = 0.35, sag = 0.35, a = '#46536a', b = '#3a4559', under = '#4a2f24', z = 0, gable = '#efe8da' } = o;
+    const nx = Math.max(8, Math.round(w * 1.6)), nv = 6, th = 0.2;
+    const P = (i: number, v: number, s: number, low: number) => {
+      const u = (i / nx) * 2 - 1;
+      const y0 = h * (1 - v) - sag * Math.sin(v * Math.PI) + lift * Math.pow(Math.abs(u), 3) * (0.35 + 0.65 * v);
+      return new THREE.Vector3((u * w) / 2, y0 - low, (s * v * d) / 2);
+    };
+    const pos: number[] = [], col: number[] = [];
+    const ca = new THREE.Color(a), cb = new THREE.Color(b), cu = new THREE.Color(under);
+    const quad = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3, t: THREE.Vector3, c: THREE.Color) => {
+      for (const v of [p, q, r, p, r, t]) { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); }
+    };
+    for (const s of [1, -1]) {
+      for (let i = 0; i < nx; i++) {
+        for (let j = 0; j < nv; j++) {
+          const v0 = j / nv, v1 = (j + 1) / nv;
+          const A = P(i, v0, s, 0), B = P(i, v1, s, 0), C = P(i + 1, v1, s, 0), D = P(i + 1, v0, s, 0);
+          const a2 = P(i, v0, s, th), b2 = P(i, v1, s, th), c2 = P(i + 1, v1, s, th), d2 = P(i + 1, v0, s, th);
+          const tint = i % 2 ? ca : cb;
+          if (s > 0) { quad(A, B, C, D, tint); quad(a2, d2, c2, b2, cu); } else { quad(A, D, C, B, tint); quad(a2, b2, c2, d2, cu); }
+          if (j === nv - 1) s > 0 ? quad(B, b2, c2, C, cu) : quad(B, C, c2, b2, cu);
+          if (i === 0) s > 0 ? quad(A, a2, b2, B, cu) : quad(A, B, b2, a2, cu);
+          if (i === nx - 1) s > 0 ? quad(D, C, c2, d2, cu) : quad(D, d2, c2, C, cu);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    this.put(g, null, 0, y, z);
+    // Sống mái, hơi vểnh ở hai đầu
+    for (let i = 0; i < nx; i++) {
+      const p = P(i, 0, 1, 0), q = P(i + 1, 0, 1, 0);
+      this.rod(b, 0.16, [p.x, y + p.y + 0.06, z], [q.x, y + q.y + 0.06, z], 6);
+    }
+    for (const s of [-1, 1]) this.ball(b, 0.24, (s * w) / 2, y + h + lift * 0.35 + 0.1, z, 0.7, 1.2, 1);
+    if (gable !== null) {
+      for (const s of [-1, 1]) {
+        const x = s * (w / 2 - 0.7), k = d / 2 - 0.75;
+        const tri = new THREE.BufferGeometry();
+        const v = [x, h - 0.25, 0, x, 0, k, x, 0, -k];
+        tri.setAttribute('position', new THREE.Float32BufferAttribute(s > 0 ? v : [v[0], v[1], v[2], v[6], v[7], v[8], v[3], v[4], v[5]], 3));
+        tri.computeVertexNormals();
+        this.put(tri, gable, 0, y - 0.12, z);
+      }
+    }
+  }
+
+  /** Bảng hiệu / rèm vải vẽ bằng canvas. */
+  sign(tex: THREE.Texture, w: number, h: number, x: number, y: number, z: number, ry = 0, rx = 0) {
+    const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.12, transparent: true, alphaTest: 0.4 });
+    signMaterials.add(mat);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.applyMatrix4(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0)),
+      new THREE.Vector3(1, 1, 1),
+    ).premultiply(this.m));
+    this.group.add(mesh);
+  }
+
+  /** Khối chặn hình chữ nhật (chỉ hỗ trợ góc xoay bội số 90°). */
+  block(w: number, d: number, x = 0, z = 0, h = 4) {
+    const a = new THREE.Vector3(x - w / 2, 0, z - d / 2).applyMatrix4(this.m);
+    const b = new THREE.Vector3(x + w / 2, 0, z + d / 2).applyMatrix4(this.m);
+    this.colliders.push({ x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), h: a.y + h });
+  }
+
+  finish(): THREE.Group {
+    for (const [list, mat] of [[this.solid, solidMaterial], [this.glow, glowMaterial]] as const) {
+      if (!list.length) continue;
+      const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.group.add(mesh);
+      list.length = 0;
+    }
+    return this.group;
+  }
+}
+
+export interface SignSpec {
+  text: string; bg?: string | null; fg?: string; vertical?: boolean; w?: number; h?: number;
+  font?: 'display' | 'body'; border?: string; split?: number; size?: number;
+}
+export const FONT = {
+  display: '"Dela Gothic One", "M PLUS Rounded 1c", "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif',
+  body: '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", sans-serif',
+};
+
+export function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void) {
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  draw(cv.getContext('2d')!, w, h);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Bảng chữ Nhật. `split` cắt vải thành các mảnh như rèm noren. */
+export function textSign(o: SignSpec): THREE.Texture {
+  const { text, bg = '#f7f3ea', fg = '#1c2233', vertical = false, w = 512, h = 128, font = 'display', border, split = 0, size = 0.72 } = o;
+  return canvasTexture(w, h, (c) => {
+    if (bg) { c.fillStyle = bg; c.fillRect(0, 0, w, h); }
+    if (border) { c.strokeStyle = border; c.lineWidth = Math.min(w, h) * 0.07; c.strokeRect(0, 0, w, h); }
+    c.fillStyle = fg;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const chars = [...text];
+    if (vertical) {
+      const step = (h * 0.9) / chars.length;
+      const fs = Math.min(w * size, step * 0.95);
+      c.font = `${fs}px ${FONT[font]}`;
+      chars.forEach((ch, i) => {
+        const y = h * 0.05 + step * (i + 0.5);
+        if (ch === 'ー') { c.save(); c.translate(w / 2, y); c.rotate(Math.PI / 2); c.scale(1, -1); c.fillText(ch, 0, 0); c.restore(); } else c.fillText(ch, w / 2, y);
+      });
+    } else {
+      let fs = h * size;
+      c.font = `${fs}px ${FONT[font]}`;
+      const m = c.measureText(text).width;
+      if (m > w * 0.9) { fs *= (w * 0.9) / m; c.font = `${fs}px ${FONT[font]}`; }
+      c.fillText(text, w / 2, h * 0.53);
+    }
+    for (let i = 1; i < split; i++) c.clearRect((w / split) * i - 3, h * 0.16, 6, h);
+  });
+}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sakura Machi</title>
+<meta name="description" content="Game web 3D học tiếng Nhật: dạo chơi trong một thị trấn dưới chân núi Phú Sĩ, trò chuyện với người dân, khám phá từ vựng và trang trí khu vườn của riêng bạn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body class="loading">
+<canvas id="view" aria-label="Thị trấn Sakura Machi"></canvas>
+
+<div id="hud" hidden>
+  <div id="corner">
+  <div id="where" class="ekimei">
+    <b id="where-ja"></b><span id="where-romaji"></span><i></i><em id="where-vi"></em>
+  </div>
+  <button id="quest" type="button"><svg id="quest-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 17-7-4-7 4z"/></svg><span><b id="quest-text"></b><small id="quest-dist"></small></span></button>
+  </div>
+  <nav id="bar" aria-label="Công cụ">
+    <span id="petals" title="Cánh hoa: dùng để trang trí vườn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22C5 17 4 9 9 3l3 3 3-3c5 6 4 14-3 19z"/></svg><b>0</b></span>
+    <button id="btn-time" type="button" title="Đổi thời gian trong ngày (T)"><b></b><small></small></button>
+    <button id="btn-words" type="button" title="Sổ từ vựng (B)"><b>単語</b><small></small></button>
+    <button id="btn-stamps" type="button" title="Sổ con dấu (M)"><b>印</b><small></small></button>
+    <button id="btn-settings" type="button" title="Cài đặt (O)"><b>設定</b><small>Cài đặt</small></button>
+  </nav>
+  <button id="btn-garden" class="primary" type="button" hidden>Trang trí vườn <kbd>G</kbd></button>
+  <button id="label" type="button" hidden></button>
+  <div id="keys"><kbd>W A S D</kbd> đi <kbd>Shift</kbd> chạy <kbd>Space</kbd> nhảy <kbd>E</kbd> tương tác, kéo chuột để xoay</div>
+  <div id="touch"><button id="btn-jump" type="button">Nhảy</button></div>
+</div>
+<div id="stick"><i id="knob"></i></div>
+
+<section id="title" aria-label="Màn hình chính" hidden>
+  <h1 lang="ja">さくら町</h1>
+  <form id="creator" autocomplete="off">
+    <p><b>Sakura Machi</b> Một thị trấn nhỏ dưới chân núi Phú Sĩ. Bạn học tiếng Nhật bằng cách sống ở đó.</p>
+    <label class="name" for="f-name">Tên bạn<input id="f-name" name="name" maxlength="14" placeholder="Ví dụ: Minh" spellcheck="false"></label>
+    <div id="creator-rows"></div>
+    <div class="go">
+      <button class="primary" type="submit" id="btn-start"><span lang="ja">はじめる</span> Bắt đầu</button>
+      <button class="plain" type="button" id="btn-random">Ngẫu nhiên</button>
+    </div>
+  </form>
+</section>
+
+<section id="talk" role="dialog" aria-live="polite" aria-label="Hội thoại" hidden></section>
+<section id="card" role="dialog" aria-label="Thẻ từ vựng" hidden></section>
+<section id="placer" aria-label="Đặt đồ trang trí" hidden></section>
+<div id="scrim" hidden></div>
+<section id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></section>
+<div id="toasts" aria-live="polite"></div>
+
+<div id="boot"><p><b lang="ja">さくら町</b><span id="boot-text">Đang dựng thị trấn…</span></p></div>
+<noscript>Game cần JavaScript để chạy.</noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
