@@ -69,6 +69,14 @@ export class Post {
     this.quad.render(this.renderer);
   }
 
+  /** Biên dịch trước mọi shader của một cảnh, đúng với bộ đệm HDR sẽ vẽ vào, để khung hình đầu không khựng. */
+  async warm(scene: THREE.Scene, camera: THREE.Camera) {
+    this.renderer.setRenderTarget(this.scene);
+    const done = this.renderer.compileAsync(scene, camera);
+    this.renderer.setRenderTarget(null);
+    await Promise.race([done, new Promise((r) => setTimeout(r, 6000))]);
+  }
+
   render(scene: THREE.Scene, camera: THREE.Camera) {
     const r = this.renderer;
     r.setRenderTarget(this.scene);

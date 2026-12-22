@@ -3,14 +3,15 @@ import { rng } from '../../core/math';
 import * as B from '../buildings';
 import * as C from '../city';
 import { FONT, Kit, type Color } from '../kit';
-import { pagoda, pagodaFar } from '../landmarks/pagoda';
+import { pagoda, pagodaFar, pagodaFloor } from '../landmarks/pagoda';
 import * as P from '../props';
 import * as T from '../temple-kit';
 import type { Lamps } from './skytree-ground';
-import { CROSS, GARDEN, HALL, HOZO, KAMI, LANE, PAGODA, POND, SHIDARE, pondDist } from './skytree-layout';
+import { kimonoShop, senbeiShop, shopRow, subway } from './skytree-shops';
+import { CROSS, GARDEN, HALL, HOZO, KAMI, LANE, PAGODA, POND, SAKASA, SHIDARE, pondDist } from './skytree-layout';
 
 const WEST = Math.PI / 2, EAST = -Math.PI / 2, BACK = Math.PI; // mặt tiền quay về +X, -X, -Z
-const RED = '#c5432e', RED_D = '#8e2c24', GOLD = '#c9a24a', CREAM = '#f4ead6';
+const RED = '#c5432e', RED_D = '#8e2c24', GOLD = '#c9a24a';
 
 // ——— Phố Kaminarimon-dōri ———
 /** 駅名標 kiểu tàu điện ngầm. */
@@ -26,25 +27,6 @@ const stationPlate = (c: CanvasRenderingContext2D, w: number, h: number) => {
   c.textAlign = 'right'; c.fillText('スカイツリー前', w * 0.97, h * 0.875);
 };
 
-/** Cửa ga tàu điện ngầm Asakusa: mái ngói cột son, cầu thang xuống, biển tên ga. Mặt hướng +Z. */
-function subway(k: C.StreetKit) {
-  const W = 4.6, D = 5.4;
-  k.box('#8f8a80', W + 0.5, 0.16, D + 0.5, 0, 0, -D / 2);
-  k.box('#1b1a1f', W - 0.5, 0.02, D - 0.6, 0, 0.17, -D / 2 - 0.1);
-  for (let i = 0; i < 6; i++) k.box(i % 2 ? '#5d5a57' : '#6c6865', W - 0.7, 0.03, 0.3, 0, 0.18 - i * 0.004, -0.5 - i * 0.34);
-  for (const s of [-1, 1]) {
-    k.box('#cfc7b8', 0.22, 1.05, D - 0.3, s * (W / 2 - 0.1), 0.16, -D / 2 - 0.1); k.box(RED, 0.3, 0.1, D, s * (W / 2 - 0.1), 1.2, -D / 2);
-    for (const z of [-0.1, -D / 2, -D + 0.1]) k.box(RED, 0.24, 3, 0.24, s * (W / 2 - 0.1), 0.16, z);
-    k.glassPane(D - 0.6, 1.7, s * (W / 2 - 0.1), 2.2, -D / 2, { ry: s * WEST, lit: '#ffd9a0', power: 0.35, kind: 'shop' });
-  }
-  k.box('#cfc7b8', W, 3, 0.2, 0, 0.16, -D + 0.05); k.box('#30343c', W - 0.8, 2.2, 0.06, 0, 0.5, -D + 0.2);
-  k.lit('#fff0cf', W - 1, 0.1, 0.5, 0, 2.95, -2.2);
-  k.box(RED, W + 0.7, 0.26, 0.3, 0, 3.0, 0); k.box(RED_D, W + 0.5, 0.5, 0.12, 0, 3.26, -0.05);
-  k.label({ text: '浅草駅', bg: '#1f2f55', fg: '#ffffff', glow: 0.9, size: 0.74 }, 2.5, 0.62, -0.72, 3.52, 0.05);
-  k.label({ key: 'metro', glow: 1, draw: (c, w, h) => { c.fillStyle = '#1b86c9'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `800 ${h * 0.42}px ${FONT.body}`; c.fillText('地下鉄', w / 2, h * 0.36); c.font = `800 ${h * 0.24}px ${FONT.body}`; c.fillText('Subway', w / 2, h * 0.76); } }, 1.3, 0.62, 1.42, 3.52, 0.05);
-  k.roof(W + 1.6, D + 1.4, 1.35, 3.72, { lift: 0.3, sag: 0.25, a: '#5d676c', b: '#4f585d', gable: CREAM, z: -D / 2 + 0.2 });
-  k.lamp(0, 2.7, -0.8, 3.4); k.block(0.4, D, -W / 2 + 0.1, -D / 2, 3); k.block(0.4, D, W / 2 - 0.1, -D / 2, 3); k.block(W, 0.8, 0, -1.6, 1); k.block(W, 0.4, 0, -D, 3);
-}
 /** Biển tên ga đứng riêng, hai chân thép. */
 function stationSign(k: C.StreetKit) {
   for (const s of [-1, 1]) k.box('#dfe3e4', 0.1, 2.15, 0.1, s * 1.5);
@@ -92,12 +74,13 @@ export function buildAvenue(k: C.StreetKit, L: Lamps) {
   // Ánh đèn cửa hàng tràn ra vỉa hè
   for (let z = 27; z < 104; z += 5.2) if (Math.abs(z - KAMI.z) > 9) { L.add(78.6, 2.0, z, 6.6, 0.95, '#ffb46a'); L.add(114.4, 2.2, z, 7, 0.9, '#ffc07a'); }
   for (const x of [80, 86, 92, 97]) L.add(x, 2.0, 105.2, 6, 0.8, '#ffb46a');
-  // Dãy nhà thấp hai bên cổng, để không che tháp khi đi trong Nakamise
-  k.at(76.2, 0, 40.4, WEST, () => C.streetWall(k, { len: 32, seed: 5, depth: 8, floors: [2, 3], mix: ['bakery', 'books', 'cafe', 'florist'] }));
-  k.at(76.2, 0, 89.4, WEST, () => C.streetWall(k, { len: 34.4, seed: 9, depth: 8, floors: [2, 4], mix: ['cafe', 'izakaya', 'florist', 'ramen', 'bakery'] }));
-  k.at(116.4, 0, 80, EAST, () => C.streetWall(k, { len: 52, seed: 14, depth: 11, floors: [5, 8], mix: ['ramen', 'cafe', 'pharmacy', 'izakaya', 'books', 'bakery'] }));
+  // Hai tiệm gỗ sát cổng: thuê kimono và bánh gạo nướng; xa hơn là nhà thấp để không che tháp khi đi trong Nakamise
+  k.at(73.1, 0, 52.4, WEST, () => kimonoShop(k, L)); k.at(73.1, 0, 75.8, WEST, () => senbeiShop(k, L));
+  k.at(76.2, 0, 36.6, WEST, () => shopRow(k, 24.4, { seed: 5, floors: [2, 3] }));
+  k.at(76.2, 0, 93, WEST, () => shopRow(k, 27.2, { seed: 9, floors: [2, 3] }));
+  k.at(116.4, 0, 80, EAST, () => shopRow(k, 52, { seed: 14, floors: [5, 8], depth: 11 }));
   k.at(122.6, 0, 44, EAST, () => C.towerBlock(k, { w: 17, d: 12.4, floors: 9, seed: 38, name: 'すみだビル' })); k.at(122.2, 0, 26, EAST, () => C.towerBlock(k, { w: 16, d: 12, floors: 7, seed: 39, name: '吾妻ホテル' }));
-  k.at(88, 0, 107.4, BACK, () => C.streetWall(k, { len: 23.6, seed: 21, depth: 9, floors: [4, 7], mix: ['izakaya', 'cafe', 'ramen'] }));
+  k.at(88, 0, 107.4, BACK, () => shopRow(k, 23.6, { seed: 21, floors: [4, 6], depth: 9 }));
   // Đoạn phố phía sau, chỉ thấy từ xa
   for (let i = 0; i < 3; i++) {
     k.at(92.2, 0, 135 + i * 17, WEST, () => C.towerBlock(k, { w: 16, d: 13, floors: 9 + ((i * 5) % 4), seed: 31 + i, name: ['浅草ビル', '雷門ビル', '隅田ビル'][i] }));
@@ -107,12 +90,12 @@ export function buildAvenue(k: C.StreetKit, L: Lamps) {
   // Đèn đường thấp, băng chỉ phố
   for (const z of [30, 46, 81, 95]) for (const x of [79.2, 99.2]) L.add(x, 3.6, z, 12, 1.5, '#ffad66'), k.at(x, 0, z, x < 90 ? WEST : EAST, () => { C.streetLamp(k, 'post', '#5a3a34'); k.box('#5a3a34', 0.05, 0.05, 0.62, 0, 3.05, 0.32); k.label({ text: '雷門通り', bg: RED, fg: '#fff7e6', vertical: true, glow: 0.7 }, 0.42, 1.35, 0.03, 2.33, 0.36, WEST); });
   for (const z of [26, 42, 58, 74, 90, 106]) k.at(100.5, 0, z, WEST, () => C.guardPipe(k, 7.5, false, '#7a3a30'));
-  for (const z of [54, 101]) k.at(98.4, 0, z, WEST, () => { k.box('#8f8a80', 2.2, 0.34, 1.5); k.box('#6b5a48', 1.96, 0.02, 1.26, 0, 0.33, 0); k.block(2.2, 1.5, 0, 0, 0.6); });
+  for (const z of [77.2, 101]) k.at(98.4, 0, z, WEST, () => { k.box('#8f8a80', 2.2, 0.34, 1.5); k.box('#6b5a48', 1.96, 0.02, 1.26, 0, 0.33, 0); k.block(2.2, 1.5, 0, 0, 0.6); });
   k.at(88.5, 0, 99.4, BACK, () => subway(k));
-  k.at(94.4, 0, 97.6, BACK, () => stationSign(k));
+  k.at(98.5, 0, 91.2, EAST, () => stationSign(k)); // dọc mép đường, không chắn lối nhìn về cổng và tháp
   k.at(82.4, 0, 97.4, BACK, () => mapBoard(k));
-  k.at(80.6, 0, 75.6, 0.9, () => rickshaw(k)); k.at(81, 0, 52.6, 1.9, () => rickshaw(k));
-  k.block(2, 2.4, 80.9, 75.8, 1); k.block(2.4, 2, 81.4, 52.4, 1);
+  k.at(80.7, 0, 72.2, 0.9, () => rickshaw(k)); k.at(81.2, 0, 56.4, 1.9, () => rickshaw(k));
+  k.block(2, 2.4, 81, 72.4, 1); k.block(2.4, 2, 81.6, 56.2, 1);
   // Bồn tròn có băng ngồi quanh gốc anh đào rủ
   k.cyl('#b9b1a2', 2.1, 2.15, 0.42, SHIDARE.x, 0, SHIDARE.z, 20); k.cyl('#b5805a', 2.15, 2.15, 0.06, SHIDARE.x, 0.42, SHIDARE.z, 20); k.cyl('#7f9a58', 1.5, 1.6, 0.14, SHIDARE.x, 0.46, SHIDARE.z, 16);
   L.add(SHIDARE.x + 1.8, 0.6, SHIDARE.z + 1.2, 7, 1.6, '#ff9d7a'); L.add(SHIDARE.x - 1.6, 0.6, SHIDARE.z - 1.4, 7, 1.6, '#ff9d7a');
@@ -150,7 +133,10 @@ export function buildNakamise(k: C.StreetKit, goods: Kit, L: Lamps, lite: boolea
       const n = (i + (side > 0 ? 7 : 0)) % NAMES.length;
       if (lite && i % 2) { k.box('#b9b2a4', 4.2, 3.0, 0.1, 0, 0.1, -0.4); k.label({ key: `mural${i % 4}`, draw: mural(i % 4), glow: 0.42, res: 130 }, 3.7, 2.4, 0, 1.6, -0.34); k.block(W, 1, 0, -1, 3); }
       for (const s of [-1, 1]) { k.box(RED, 0.2, 3.3, 0.24, s * (W / 2 - 0.1), 0, -0.02); k.box(RED_D, 0.24, 0.24, 0.28, s * (W / 2 - 0.1), 0, -0.02); k.box('#6e3a2c', 0.08, 3.3, D - 0.2, s * (W / 2 - 0.05), 0, -D / 2 - 0.1); }
-      k.box('#e6dcc6', W, 3.4, 0.12, 0, 0, -D); k.box('#77736a', W, 0.12, D, 0, 0, -D / 2);
+      k.box('#e6dcc6', W, 3.4, 0.12, 0, 0, -D);
+      // Lưng dãy hàng: khung gỗ, chân ván, cửa sổ chấn song sáng đèn xen với tấm liếp tre
+      for (const s of [-1, 1]) k.box('#6e3a2c', 0.18, 3.4, 0.1, s * (W / 2 - 0.02), 0, -D - 0.08); k.box('#6e3a2c', W, 0.85, 0.06, 0, 0, -D - 0.07); k.box('#6e3a2c', W, 0.12, 0.09, 0, 2.62, -D - 0.08);
+      if (i % 2) { k.lit('#c98f4e', 1.7, 1.1, 0.04, 0, 1.24, -D - 0.08); for (let q = 0; q < 8; q++) k.box('#4b3328', 0.05, 1.14, 0.05, -0.8 + q * 0.229, 1.22, -D - 0.11); k.box('#4b3328', 1.9, 0.09, 0.1, 0, 1.17, -D - 0.1); k.box('#4b3328', 1.9, 0.09, 0.1, 0, 2.34, -D - 0.1); } else { k.box('#c8a86a', 1.9, 1.35, 0.05, 0, 1.05, -D - 0.09); for (let q = 0; q < 4; q++) k.box('#8a6a3c', 1.94, 0.035, 0.03, 0, 1.2 + q * 0.34, -D - 0.12); } k.box('#77736a', W, 0.12, D, 0, 0, -D / 2);
       // Trán nhà: xà son, biển tên, gờ vàng
       k.box(RED, W, 0.92, 0.16, 0, 3.24, -0.02); k.box(RED_D, W, 0.13, 0.34, 0, 4.14, 0.02); k.box(GOLD, W, 0.05, 0.2, 0, 3.2, 0.02);
       k.label({ text: NAMES[n], bg: '#fbf4e2', fg: n % 3 ? '#a02a20' : '#26304c', border: RED_D, glow: 0.85, size: 0.62 }, 2.7, 0.6, 0, 3.72, 0.075);
@@ -189,9 +175,19 @@ export function buildTemple(k: Kit, L: Lamps, lite: boolean): TempleParts {
   near.at(0, 0, 0, 0, () => pagoda(near, { lite: true, walls: false }), PAGODA.s); far.at(0, 0, 0, 0, () => pagodaFar(far), PAGODA.s);
   lod.addLevel(near.finish(), 0); lod.addLevel(far.finish(), lite ? 40 : 80, 0.05);
   lod.position.set(PAGODA.x, 0, PAGODA.z);
-  k.block(21, 21, PAGODA.x, PAGODA.z, 30);
-  k.at(PAGODA.x, 0, PAGODA.z - 13.2, 0, () => gardenWall(k, 26, 1.5));
-  return { floors: [T.placeFloor(gate.floor, HOZO.x, 0, HOZO.z, WEST), T.placeFloor(hall.floor, HALL.x, 0, HALL.z, WEST)], smoke: burner.smoke, pagoda: lod };
+  // Nền đá đi lên được từ bốn phía: chỉ thân tháp, lan can và thành bậc là vật cản
+  const S = PAGODA.s, edge = 4.1 * S, door = 1.05 * S, foot = 5.5 * S;
+  k.block(6 * S, 6 * S, PAGODA.x, PAGODA.z, 30);
+  for (const s of [-1, 1]) for (const e of [-1, 1]) { const l = edge - door, m = e * (door + l / 2), q = s * edge, r = s * (edge + (foot - edge) / 2), w = foot - edge; k.block(l, 0.4, PAGODA.x + m, PAGODA.z + q, 3); k.block(0.4, l, PAGODA.x + q, PAGODA.z + m, 3); k.block(0.4, w, PAGODA.x + e * door, PAGODA.z + r, 2); k.block(w, 0.4, PAGODA.x + r, PAGODA.z + e * door, 2); }
+  // Tường thấp trước tháp chừa lối vào giữa; sân lát đá vòng quanh chân tháp có đèn đá và đèn hắt lên mái
+  for (const s of [-1, 1]) {
+    k.at(PAGODA.x + s * 9, 0, PAGODA.z - 14.2, 0, () => gardenWall(k, 11.4, 1.5)); k.box('#5b3a28', 0.36, 2.3, 0.36, PAGODA.x + s * 3.1, 0, PAGODA.z - 14.2); k.box('#59636b', 0.6, 0.12, 0.6, PAGODA.x + s * 3.1, 2.3, PAGODA.z - 14.2);
+    for (const e of [-1, 1]) { k.at(PAGODA.x + s * 12.6, 0, PAGODA.z + e * 12.2, e > 0 ? BACK : 0, () => T.stoneLantern(k, 'kasuga', { seed: 30 + s + e * 2 })); L.add(PAGODA.x + s * 12.6, 1.5, PAGODA.z + e * 12.2, 7, 1.4); }
+    for (const e of [-0.5, 0.5]) L.add(PAGODA.x + s * 11.6, 0.4, PAGODA.z + e * 12, 9, 1.5, '#ffb070');
+  }
+  k.at(PAGODA.x + 14.2, 0, PAGODA.z - 5, -WEST, () => T.stall(k, 'charms', { sign: '御朱印', seed: 7 })); L.add(PAGODA.x + 12, 2.3, PAGODA.z - 5, 6, 1.7);
+  k.at(PAGODA.x - 13.6, 0, PAGODA.z + 1, WEST, () => P.teaBench(k)); k.block(0.9, 1.9, PAGODA.x - 13.6, PAGODA.z + 1, 0.7);
+  return { floors: [T.placeFloor(gate.floor, HOZO.x, 0, HOZO.z, WEST), T.placeFloor(hall.floor, HALL.x, 0, HALL.z, WEST), T.placeFloor((x, z) => pagodaFloor(x / S, z / S) * S, PAGODA.x, 0, PAGODA.z)], smoke: burner.smoke, pagoda: lod };
 }
 export function buildGate(k: Kit, lite: boolean): T.Floor {
   let g!: T.Gatehouse;
@@ -214,10 +210,10 @@ export function buildGarden(k: Kit, L: Lamps) {
   // Bờ đá quanh hồ
   const stone = ['#a3a097', '#8e8b84', '#b3afa3', '#7f817c'];
   for (let i = 0; i < 74; i++) {
-    const a = (i / 74) * Math.PI * 2 + r() * 0.04, u = { x: Math.cos(a) * POND.rx, z: Math.sin(a) * POND.rz }, f = 1.0 / pondDist(POND.x + u.x, POND.z + u.z), s = 0.4 + r() * 0.42;
-    k.put(new THREE.IcosahedronGeometry(1, 1), stone[i % 4], POND.x + u.x * f, -0.22, POND.z + u.z * f, r(), r() * 3, r(), s * 1.25, s * (0.42 + r() * 0.35), s);
+    const a = (i / 74) * Math.PI * 2 + r() * 0.04, u = { x: Math.cos(a) * POND.rx, z: Math.sin(a) * POND.rz }, f = 1.0 / pondDist(POND.x + u.x, POND.z + u.z), s = 0.4 + r() * 0.42, x = POND.x + u.x * f, z = POND.z + u.z * f, low = z > POND.z && Math.abs(x - SAKASA.x) < 4.2; // mép ngắm tháp soi bóng chỉ kè đá phẳng
+    k.put(new THREE.IcosahedronGeometry(1, 1), stone[i % 4], x, low ? -0.36 : -0.22, z, low ? 0 : r(), r() * 3, low ? 0 : r(), s * 1.25, low ? 0.3 : s * (0.42 + r() * 0.35), low ? 0.5 : s);
   }
-  for (const [x, z, s] of [[-3.5, 98.5, 1.1], [28.6, 97.2, 1.25], [34, 118.6, 1.05]] as const) for (let i = 0; i < 3; i++) k.put(new THREE.IcosahedronGeometry(1, 1), stone[(i + 1) % 4], x + i * 0.9 * s, 0.2, z + (i % 2) * 0.7, i, i * 2, 0.3, s * (0.8 - i * 0.16), s * (0.95 - i * 0.22), s * 0.7);
+  for (const [x, z, s] of [[-3.5, 98.5, 1.1], [28.6, 97.2, 1.25], [34, 118.6, 1.05]] as const) { for (let i = 0; i < 3; i++) k.put(new THREE.IcosahedronGeometry(1, 1), stone[(i + 1) % 4], x + i * 0.9 * s, 0.2, z + (i % 2) * 0.7, i, i * 2, 0.3, s * (0.8 - i * 0.16), s * (0.95 - i * 0.22), s * 0.7); k.block(3.1 * s, 1.9 * s, x + 0.8 * s, z + 0.3, 1); }
   // Đảo nhỏ với đèn tuyết và cầu đá
   k.put(new THREE.IcosahedronGeometry(1, 2), '#7f9a58', 2.5, -0.75, 106.5, 0, 0.6, 0, 3.4, 1.0, 2.5);
   for (let i = 0; i < 11; i++) { const a = (i / 11) * 6.28; k.put(new THREE.IcosahedronGeometry(1, 0), stone[i % 4], 2.5 + Math.cos(a) * 3.1, -0.42, 106.5 + Math.sin(a) * 2.2, a, i, 0, 0.55, 0.36, 0.45); }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { textSign, type Kit } from './kit';
+import { rng } from '../core/math';
+import { canvasTexture, textSign, type Kit } from './kit';
 
 /** Các đồ vật nhỏ. Mỗi hàm vẽ quanh gốc toạ độ, mặt trước hướng +Z. */
 const RED = '#d8432c', DARK = '#2c2726', WOOD = '#7a5237', WOOD_D = '#523729', STONE = '#a9aaa4', STONE_D = '#8b8d89';
@@ -24,12 +25,20 @@ export function lanternPost(k: Kit) {
 
 export function vending(k: Kit, body: string, label: string) {
   k.box(body, 1.1, 1.95, 0.8);
-  k.lit('#f3f8ff', 0.92, 0.86, 0.04, 0, 0.98, 0.39);
-  const cans = ['#d8432c', '#2f77c4', '#f0b429', '#3f9a5f', '#f7f3ea', '#8a5a3a'];
-  for (let r = 0; r < 2; r++) for (let i = 0; i < 6; i++) {
-    k.cyl(cans[(i + r * 2) % 6], 0.055, 0.055, 0.24, -0.36 + i * 0.144, 1.06 + r * 0.38, 0.44, 8);
-    k.box('#c9d2da', 0.13, 0.03, 0.05, -0.36 + i * 0.144, 1.02 + r * 0.38, 0.43);
-  }
+  k.sign(canvasTexture(256, 244, (c, W, H) => {
+    const g = c.createLinearGradient(0, 0, 0, H), r = rng(body.charCodeAt(2));
+    g.addColorStop(0, '#dfeaf4'); g.addColorStop(1, '#aebfce'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    for (let q = 0; q < 3; q++) {
+      const y = H * (0.31 + q * 0.32), tall = H * (q ? 0.19 : 0.23);
+      c.fillStyle = '#5f6f7e'; c.fillRect(0, y, W, H * 0.03);
+      for (let i = 0; i < 7; i++) {
+        const x = W * (0.09 + i * 0.137);
+        c.fillStyle = ['#d8432c', '#2f77c4', '#f0b429', '#3f9a5f', '#8a5a3a', '#f3efe6', '#e58fae'][Math.floor(r() * 7)]; c.beginPath(); c.roundRect(x - W * 0.043, y - tall, W * 0.086, tall, W * 0.02); c.fill();
+        c.fillStyle = 'rgba(255,255,255,.55)'; c.fillRect(x - W * 0.043, y - tall * 0.62, W * 0.086, tall * 0.26);
+        c.fillStyle = body; c.fillRect(x - W * 0.03, y + H * 0.036, W * 0.06, H * 0.022);
+      }
+    }
+  }), 0.94, 0.9, 0, 1.42, 0.405);
   k.box('#222a35', 0.6, 0.2, 0.04, -0.08, 0.26, 0.39);
   k.box('#d5dbe0', 0.14, 0.3, 0.04, 0.38, 0.6, 0.39);
   k.sign(textSign({ text: label, bg: body, fg: '#ffffff', w: 256, h: 48 }), 0.8, 0.15, -0.06, 0.78, 0.415);

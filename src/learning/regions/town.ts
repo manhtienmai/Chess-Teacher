@@ -12,7 +12,7 @@ const npcs: NpcSpec[] = [
         await t.say({ ja: '{今日|きょう}も いい {天気|てんき}ですね。', romaji: 'Kyō mo ii tenki desu ne.', vi: 'Hôm nay trời cũng đẹp nhỉ.' });
         await t.choose('Bạn đồng ý với Hana.', [
           { ja: 'そうですね。', romaji: 'Sō desu ne.', vi: 'Đúng vậy nhỉ.', ok: true },
-          { ja: 'いいえ、ラーメンです。', romaji: 'Iie, rāmen desu.', vi: 'Không, là mì ramen.', why: 'Câu này nghĩa là "Không, là mì ramen".' },
+          { ja: 'いいえ、{元気|げんき}です。', romaji: 'Iie, genki desu.', vi: 'Không, mình khỏe.', why: '元気 (genki) là khỏe, còn 天気 (tenki) là thời tiết. Hana đang nói về trời.' },
           { ja: 'おやすみなさい。', romaji: 'Oyasuminasai.', vi: 'Chúc ngủ ngon.', why: 'おやすみなさい nghĩa là "chúc ngủ ngon".' },
         ]);
         return;
@@ -36,7 +36,7 @@ const npcs: NpcSpec[] = [
     async talk(t) {
       t.bow();
       await t.say({ ja: 'いらっしゃいませ！', romaji: 'Irasshaimase!', vi: 'Kính chào quý khách!' });
-      await t.say({ ja: 'ご{注文|ちゅうもん}は？', romaji: 'Go-chūmon wa?', vi: 'Quý khách dùng gì ạ?' });
+      await t.say({ ja: 'ご{注文|ちゅうもん}は？', romaji: 'Gochūmon wa?', vi: 'Quý khách dùng gì ạ?' });
       const again = t.hasStamp('men');
       await t.arrange(again ? 'Lần này gọi hai bát nhé: "Cho tôi hai bát ramen."' : 'Xếp câu: "Cho tôi một bát ramen."', [
         { ja: 'ラーメン', romaji: 'rāmen', vi: 'mì ramen' },
@@ -136,7 +136,7 @@ export const town: RegionContent = {
   },
   afterInspect: (w, t) => {
     if (!t.flag('bell:asked') || t.flag('bell:rung') || !['suzu', 'kitsune', 'ema', 'mizu', 'jinja', 'fujisan'].includes(w.id)) return null;
-    if (w.id !== 'suzu') return `Thầy nhờ 鈴, còn đây là ${w.vi}. Thử tìm vật khác xem.`;
+    if (w.id !== 'suzu') return `Thầy nói tới 鈴, còn đây là ${w.vi}. Thử tìm vật khác xem.`;
     t.setFlag('bell:rung');
     return 'Bạn đã hiểu lời thầy! Quay lại gặp thầy nhé.';
   },

@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { noise2, rng } from '../core/math';
 import { DETAIL_LAYER } from '../render/quality';
-import { blossomTexture, sakuraTree } from './blossom';
+import { arc, blossomTexture, bough, sakuraTree } from './blossom';
 import { canvasTexture, shared, solidMaterial } from './kit';
 
-type Foliage = { sway?: number; fade?: boolean };
+type Foliage = { sway?: number; fade?: boolean; /** Lại gần thì mỗi tấm lá tách thành bốn chùm nhỏ, để hoa lá không phình to như cái đĩa. Chỉ dùng với ảnh chùm tròn. */ dense?: boolean };
 
 /** Lá/hoa đung đưa theo gió, và tan dần khi che trước ống kính. */
-export function windy<T extends THREE.MeshLambertMaterial>(mat: T, { sway = 1, fade = false }: Foliage = {}): T {
+export function windy<T extends THREE.MeshLambertMaterial>(mat: T, { sway = 1, fade = false, dense = false }: Foliage = {}): T {
   // sway/fade nằm trong mã shader, nên mỗi tổ hợp phải là một chương trình riêng
-  mat.customProgramCacheKey = () => `windy:${sway}:${fade}`;
+  mat.customProgramCacheKey = () => `windy:${sway}:${fade}:${dense}`;
   mat.onBeforeCompile = (s) => {
     s.uniforms.uTime = shared.time;
     s.vertexShader = s.vertexShader
@@ -29,13 +29,20 @@ export function windy<T extends THREE.MeshLambertMaterial>(mat: T, { sway = 1, f
     // Tán lá là các tấm phẳng hai mặt: giữ nguyên pháp tuyến để tán cây sáng mềm như một khối.
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>',
       THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    if (dense) {
+      s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `
+        float apart = step(length(vViewPosition), 4. + vCard * 6.) + 1.;
+        diffuseColor *= textureGrad(map, apart > 1.5 ? fract(vMapUv * 2.) : vMapUv, dFdx(vMapUv) * apart, dFdy(vMapUv) * apart);`);
+    }
     if (fade) {
       // Gỡ từng tấm lá che giữa ống kính và nhân vật, giữ lại lá ở rìa khung hình làm khung cảnh
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCard;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         float nearness = length(vViewPosition), aside = length(vViewPosition.xy) / max(vViewPosition.z, .01);
         if (vCard < 0. ? nearness < 1.2 : nearness < 1.5 + vCard * .9 || (nearness < 4.2 + vCard * 1.8 && aside < .2 + vCard * .34)) discard;
-        // Tấm nhìn gần như nghiêng 90° chỉ còn là một vệt dài: bỏ đi
-        if (vCard >= 0. && nearness < 60. && abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), vViewPosition)) < .16 * nearness) discard;`);
+        #ifdef USE_MAP
+          // Tấm nhìn càng nghiêng thì thu lại càng nhỏ, để rìa tán không lộ những vệt dài như răng lược
+          if (vCard >= 0. && nearness < 60.) { float face = abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), vViewPosition)) / nearness; if (length(vMapUv - .5) > .62 * smoothstep(.13, .42, face)) discard; }
+        #endif`);
     }
   };
   return mat;
@@ -157,7 +164,7 @@ export class Flora {
   leafMaterial(sway = SAKURA_SWAY) {
     let m = this.leaf.get(sway);
     const map = sway === SAKURA_SWAY || sway === WEEPING_SWAY ? blossomTexture() : leafTexture();
-    if (!m) this.leaf.set(sway, m = windy(new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide }), { sway, fade: true }));
+    if (!m) this.leaf.set(sway, m = windy(new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide }), { sway, fade: true, dense: true }));
     return m;
   }
 
@@ -175,20 +182,20 @@ export class Flora {
 
   /** Anh đào rủ (枝垂れ桜): vòm cao, cành buông dài gần chạm đất. Cao khoảng 7 m khi s = 1. */
   weeping(spots: TreeSpot[], { tints = ['#ffdbe4', '#ffcfdb', '#ffe4ea'] }: GroveOptions = {}) {
-    const p: THREE.BufferGeometry[] = [], k = '#54403d', r = rng(23);
-    limb(p, V(0, -0.3, 0), V(0.2, 2.2, 0.1), 0.42, 0.3, k);
-    limb(p, V(0.2, 2.1, 0.1), V(-0.1, 4.6, 0), 0.3, 0.2, k);
+    const p: THREE.BufferGeometry[] = [], k = '#5c4744', twig = '#7d6060', r = rng(23);
+    bough(p, [V(0, -0.4, 0), V(0.08, 0.7, 0.03), V(0.2, 1.7, 0.1), V(0.16, 2.7, 0.1), V(0.02, 3.7, 0.04), V(-0.1, 4.8, 0)], 0.4, 0.13, 8, k, k, 0.26);
     const strands: Blob[] = [];
     for (let i = 0; i < 11; i++) {
       const a = (i / 11) * 6.28 + r() * 0.3, R = 1.7 + r() * 1.5, top = 5.6 + r() * 0.9;
       const mid = V(Math.cos(a) * R * 0.55, top, Math.sin(a) * R * 0.55), end = V(Math.cos(a) * R, top - 0.9, Math.sin(a) * R);
-      limb(p, V(-0.05, 4.2 + r() * 0.5, 0), mid, 0.11, 0.06, k, 5); limb(p, mid, end, 0.06, 0.03, k, 5);
+      const from = V(-0.05, 3.9 + r() * 0.8, 0);
+      bough(p, [...arc(from, V(mid.x * 0.6, mid.y - 0.25, mid.z * 0.6), mid, 4), ...arc(mid, V((mid.x + end.x) / 2, mid.y + 0.12, (mid.z + end.z) / 2), end, 3).slice(1)], 0.13, 0.012, 5, k, twig, 0.03);
       const drop = 2.8 + r() * 1.7, n = 8;
       for (let j = 0; j <= n; j++) { const t = j / n; strands.push({ x: Math.cos(a) * (R + t * 0.55), y: top - 0.7 - t * drop, z: Math.sin(a) * (R + t * 0.55), r: 0.52 - t * 0.27 }); }
     }
     this.instanced(mergeGeometries(p)!, solidMaterial, spots, null);
     const dome: Blob[] = [{ x: 0, y: 6.1, z: 0, r: 1.5 }, { x: 1.3, y: 5.7, z: 0.4, r: 1.05 }, { x: -1.2, y: 5.7, z: -0.5, r: 1.1 }, { x: 0.1, y: 5.7, z: 1.3, r: 1.0 }, { x: 0, y: 5.7, z: -1.3, r: 1.0 }];
-    this.instanced(mergeGeometries([crown(dome, 190, 0.48, 31, 0.8, 0.4), crown(strands, 600, 0.32, 37, 1.25, 0.6)])!, this.leafMaterial(WEEPING_SWAY), spots, tints, true, false);
+    this.instanced(mergeGeometries([crown(dome, 250, 0.5, 31, 0.8, 0.4), crown(strands, 780, 0.35, 37, 1.25, 0.6)])!, this.leafMaterial(WEEPING_SWAY), spots, tints, true, false);
   }
 
   /** Tuyết tùng sugi cao vút quanh đền chùa. Cao khoảng 15 m khi s = 1. */

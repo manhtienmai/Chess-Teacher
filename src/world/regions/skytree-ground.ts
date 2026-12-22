@@ -1,32 +1,12 @@
 import * as THREE from 'three';
 import { DETAIL_LAYER } from '../../render/quality';
-import { glowMaterial, shared, solidMaterial, type Color } from '../kit';
+import { shared, solidMaterial, type Color } from '../kit';
 import type { Flora } from '../nature';
 import { templeMaterial } from '../temple-kit';
 import type { Rect } from './skytree-layout';
 
 /** Một ngọn đèn đêm: hắt sáng lên đồ vật (`Lamps.bake`), lên mặt đất (`Ground`) và có quầng sáng nếu `halo` > 0. */
 export interface Lamp { x: number; y: number; z: number; /** Tầm sáng, mét. */ r: number; power: number; c: THREE.Color; halo: number }
-
-/*
- * Vật liệu thay cho bộ dùng chung trong vùng này: pháp tuyến phẳng tính sẵn ở đỉnh thay vì lấy đạo hàm màn hình.
- * Đạo hàm bằng 0 ở những mặt nhìn nghiêng sát mép cho ra NaN, loang thành đốm đen qua lớp lan sáng và ảnh soi bóng.
- */
-const faceted = new THREE.MeshLambertMaterial({ vertexColors: true });
-faceted.customProgramCacheKey = () => 'faceted-night';
-faceted.onBeforeCompile = (s) => {
-  s.uniforms.uGlow = shared.glow;
-  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aNight; varying vec3 vNight;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvNight=aNight;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vNight; uniform float uGlow;')
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nvec3 lamp=diffuseColor.rgb*vNight*max(uGlow,.07); totalEmissiveRadiance+=lamp/(1.+.85*max(dot(lamp,vec3(.3,.55,.15))-.35,0.));');
-};
-export const paperMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
-paperMaterial.customProgramCacheKey = () => 'faceted-paper';
-paperMaterial.onBeforeCompile = (s) => {
-  s.uniforms.uGlow = shared.glow;
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vColor.rgb*vec3(1.,.82,.56)*uGlow*1.7;');
-};
-for (const m of [faceted, paperMaterial]) m.userData.shared = true;
 
 /** Sổ đèn của cả vùng. Không dùng đèn thật: ánh sáng được nướng vào đỉnh và vào bản đồ sáng của mặt đất. */
 export class Lamps {
@@ -41,10 +21,8 @@ export class Lamps {
     root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || m instanceof THREE.InstancedMesh) return;
-      if (m.material === templeMaterial) { m.material = faceted; return; }
-      if (m.material === glowMaterial) { m.geometry.computeVertexNormals(); m.material = paperMaterial; return; }
       if (m.material !== solidMaterial) return;
-      const g = m.geometry; g.computeVertexNormals();
+      const g = m.geometry;
       const p = g.attributes.position, n = g.attributes.normal, night = new Float32Array(p.count * 3);
       let key = '', near: Lamp[] = [], ci = NaN, cj = NaN;
       for (let v = 0; v < p.count; v++) {
@@ -60,7 +38,7 @@ export class Lamps {
         }
       }
       g.setAttribute('aNight', new THREE.BufferAttribute(night, 3));
-      m.material = faceted;
+      m.material = templeMaterial; // cùng công thức nướng đèn với bộ chùa, chung một chương trình shader
     });
   }
 }
@@ -118,7 +96,10 @@ export class Ground {
   private flats: (Rect & { k: number; c: THREE.Color | null; y: number })[] = [];
   private pos: number[] = []; private nor: number[] = []; private col: number[] = []; private kind: number[] = [];
   private light = new Float32Array(SIZE * SIZE * 4);
+  private map: THREE.DataTexture | null = null;
   constructor(private area: Rect) {}
+  /** Bản đồ sáng chỉ nằm trong uniform của shader nên vùng phải tự gọi hàm này khi rời đi. */
+  dispose() { this.map?.dispose(); this.map = null; }
 
   /** Mảnh phẳng ở độ cao y; `kind` null là khoét lỗ. */
   rect(kind: Pave | null, x0: number, x1: number, z0: number, z1: number, color: Color = '#ffffff', y = 0) { this.flats.push({ x0, x1, z0, z1, k: kind ? PAVE[kind] : -1, c: kind ? new THREE.Color(color) : null, y }); }
@@ -171,7 +152,7 @@ export class Ground {
     const g = new THREE.BufferGeometry(), F = (a: number[], n: number) => new THREE.Float32BufferAttribute(a, n), half = new Uint16Array(this.light.length);
     g.setAttribute('position', F(this.pos, 3)); g.setAttribute('normal', F(this.nor, 3)); g.setAttribute('color', F(this.col, 3)); g.setAttribute('aKind', F(this.kind, 1));
     for (let i = 0; i < half.length; i++) half[i] = this.light[i] ? THREE.DataUtils.toHalfFloat(this.light[i]) : 0;
-    const map = new THREE.DataTexture(half, SIZE, SIZE, THREE.RGBAFormat, THREE.HalfFloatType);
+    const map = this.map = new THREE.DataTexture(half, SIZE, SIZE, THREE.RGBAFormat, THREE.HalfFloatType);
     map.minFilter = map.magFilter = THREE.LinearFilter; map.needsUpdate = true;
     const m = new THREE.Mesh(g, groundMaterial(map, this.area));
     m.receiveShadow = true; m.name = 'ground';
@@ -198,7 +179,7 @@ let bark: THREE.MeshLambertMaterial | null = null;
 /** Thân cây bắt ánh đèn thấp về đêm, để không thành bóng đen trước đèn lồng. */
 export function lampLitTrunks(root: THREE.Object3D) {
   if (!bark) {
-    bark = solidMaterial.clone(); bark.flatShading = false; bark.userData = { shared: true };
+    bark = solidMaterial.clone(); bark.userData = { shared: true };
     bark.customProgramCacheKey = () => 'bark-lamplit';
     bark.onBeforeCompile = (s) => {
       s.uniforms.uGlow = shared.glow;
@@ -206,6 +187,6 @@ export function lampLitTrunks(root: THREE.Object3D) {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp; uniform float uGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.47,.3)*uGlow*(.16+.95*exp(-pow((vUp-2.6)/1.3,2.)))*(.25+.75*smoothstep(-.7,.8,normal.x*.8+normal.y*.6));');
     };
   }
-  root.traverse((o) => { if (o instanceof THREE.InstancedMesh && o.material === solidMaterial) o.material = bark!; });
+  root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material === solidMaterial) m.material = bark!; });
 }
 

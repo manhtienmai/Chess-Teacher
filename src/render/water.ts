@@ -18,6 +18,8 @@ export interface WaterOptions {
   scale?: number;
   /** Hướng dòng chảy (m/s) theo x, z. */
   flow?: [number, number];
+  /** Đứng xa bờ hơn chừng này mét thì chỉ phản chiếu màu trời, khỏi vẽ lại cảnh. */
+  reach?: number;
 }
 
 /**
@@ -31,7 +33,7 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   private busy = false;
 
   constructor(geometry: THREE.BufferGeometry, sky: SkyColors, o: WaterOptions = {}) {
-    const opts = { deep: '#2f7f86', alpha: 0.6, ripple: 0.4, mirror: 0.85, petals: 0, scale: 0.5, flow: [0.25, 0.1] as [number, number], ...o };
+    const opts = { deep: '#2f7f86', alpha: 0.6, ripple: 0.4, mirror: 0.85, petals: 0, scale: 0.5, flow: [0.25, 0.1] as [number, number], reach: Infinity, ...o };
     const rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, samples: 0 });
     super(geometry, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
@@ -90,6 +92,11 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     if (this.busy || this.opts.mirror <= 0 || !quality.mirror) { if (!this.busy) u.uHas.value = 0; return; }
     const y = this.getWorldPosition(new THREE.Vector3()).y, eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
     if (eye.y < y) { u.uHas.value = 0; return; }
+    if (this.opts.reach < Infinity) {
+      if (!this.geometry.boundingSphere) this.geometry.computeBoundingSphere();
+      const s = this.geometry.boundingSphere!.clone().applyMatrix4(this.matrixWorld);
+      if (s.distanceToPoint(eye) > this.opts.reach) { u.uHas.value = 0; return; }
+    }
     const size = r.getDrawingBufferSize(new THREE.Vector2()), k = this.opts.scale * (quality.tier === 2 ? 1 : 0.6);
     const w = Math.max(8, Math.floor(size.x * k)), h = Math.max(8, Math.floor(size.y * k));
     if (this.rt.width !== w || this.rt.height !== h) this.rt.setSize(w, h);

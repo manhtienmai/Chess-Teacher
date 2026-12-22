@@ -1,5 +1,5 @@
 import { shuffle } from '../core/math';
-import { STAMPS, type Graphics, type SaveData, type StampId } from '../core/save';
+import { STAMPS, type Album, type Graphics, type SaveData, type StampId } from '../core/save';
 import type { Sound } from '../core/audio';
 import { kana, plain, ruby } from '../learning/japanese';
 import { CONTENT, WORDS, wordById } from '../learning/content';
@@ -11,6 +11,9 @@ import { PERIODS } from '../world/sky';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** Trên màn hình thấp, cuộn tới phần vừa hiện ra. */
+const show = (e: HTMLElement) => e.scrollIntoView({ block: 'nearest' });
+
 /** Ném ra khi người chơi rời cuộc trò chuyện giữa chừng. */
 export class Left extends Error {}
 
@@ -20,6 +23,7 @@ const ICON = {
 };
 const speakBtn = (ja: string) => `<button class="speak" type="button" data-speak="${plain(ja).replace(/[&"<>]/g, '')}" aria-label="Nghe phát âm">${ICON.speak}</button>`;
 const closeBtn = (label: string) => `<button class="close" type="button" data-close aria-label="${label}">${ICON.close}</button>`;
+const times = (now: number, best = -1) => `<div class="times" role="group" aria-label="Thời gian trong ngày">${PERIODS.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${i === now}" title="${p.vi}${i === best ? ', đẹp nhất ở đây' : ''}"><b lang="ja">${p.ja}</b>${i === best ? '<i></i>' : ''}</button>`).join('')}</div>`;
 const romaji = (s: string) => (s ? `<p class="romaji">${ruby(s)}</p>` : '');
 
 export class UI {
@@ -60,7 +64,7 @@ export class UI {
   private box(who: string, html: string): HTMLElement {
     const t = $('talk');
     t.hidden = false;
-    t.innerHTML = `${who ? `<div class="who">${ruby(who)}</div>` : ''}${closeBtn('Rời cuộc trò chuyện')}${html}`;
+    t.innerHTML = `${who ? `<div class="who">${ruby(who)}</div>` : ''}${closeBtn('Rời cuộc trò chuyện')}<div class="scroll">${html}</div>`;
     t.querySelector('[data-close]')!.addEventListener('click', () => this.quitTalk());
     return t;
   }
@@ -116,9 +120,11 @@ export class UI {
         if (b.disabled) return;
         if (!o.ok) {
           wrong++;
+          if (!b.classList.contains('no') && o.vi) b.insertAdjacentHTML('beforeend', `<small class="vi">${ruby(o.vi)}</small>`);
           b.classList.add('no');
           this.sound.bad();
           after.innerHTML = `<p class="why">${ruby(o.why ?? 'Chưa đúng, thử lại nhé.')}</p>`;
+          show(after);
           return;
         }
         t.querySelectorAll<HTMLButtonElement>('.options button').forEach((x) => (x.disabled = true));
@@ -126,6 +132,7 @@ export class UI {
         this.sound.good();
         if (!o.ja.startsWith('¥')) this.voice(o.ja);
         after.innerHTML = `<p class="why ok">${ruby(o.ja)} ${ruby(o.vi)}</p><div class="next"><button class="primary" type="button">Tiếp</button></div>`;
+        show(after);
         this.advance = () => done(wrong);
         after.querySelector('.primary')!.addEventListener('click', () => this.next());
       }));
@@ -154,6 +161,7 @@ export class UI {
           this.sound.bad();
           slots.classList.add('no');
           after.innerHTML = `<p class="why">${ruby(hint)} Chạm vào ô để gỡ ra.</p>`;
+          show(after);
           return;
         }
         slots.classList.add('yes');
@@ -162,6 +170,7 @@ export class UI {
         this.sound.good();
         this.voice(result.ja);
         after.innerHTML = `<p class="why ok">${ruby(result.ja)} ${ruby(result.vi)}</p><div class="next"><button class="primary" type="button">Tiếp</button></div>`;
+        show(after);
         this.advance = () => done(wrong);
         after.querySelector('.primary')!.addEventListener('click', () => this.next());
       };
@@ -182,12 +191,12 @@ export class UI {
   wordCard(w: Word, gain: string, action?: { label: string; run: () => void }): Promise<void> {
     const c = $('card');
     c.hidden = false;
-    c.innerHTML = `${closeBtn('Đóng thẻ')}
+    c.innerHTML = `${closeBtn('Đóng thẻ')}<div class="scroll">
       <div class="big" lang="ja">${ruby(w.ja)}</div>
       <div class="meaning"><h2>${w.vi}</h2><p class="romaji" style="margin:0">${w.romaji}</p>${w.root ? `<span class="root">${w.root}</span>` : ''}</div>
       ${w.ex.ja ? `<div class="ex">${speakBtn(w.ex.ja)}<div><p class="ja" lang="ja">${ruby(w.ex.ja)}</p><p class="romaji">${w.ex.romaji}</p><p class="vi">${w.ex.vi}</p></div></div>` : ''}
       ${w.note ? `<p class="note">${w.note}</p>` : ''}
-      <div class="next"><span class="gain">${gain}</span>${action ? `<button class="plain" type="button" data-act>${action.label}</button>` : ''}<button class="plain" type="button" data-speak="${plain(w.ja)}">Nghe lại</button><button class="primary" type="button" data-close>Đóng</button></div>`;
+      <div class="next"><span class="gain">${gain}</span>${action ? `<button class="plain" type="button" data-act>${action.label}</button>` : ''}<button class="plain" type="button" data-speak="${plain(w.ja)}">Nghe lại</button><button class="primary" type="button" data-close>Đóng</button></div></div>`;
     this.voice(w.ja);
     return this.wait<void>((done) => {
       this.leave = () => done();
@@ -236,31 +245,32 @@ export class UI {
     });
     const p = this.openSheet(`<h2><span lang="ja">単語帳</span>Sổ từ vựng</h2>
       <p>${known.length} trên ${WORDS.length} từ đã khám phá. Đủ ba chấm hồng là đã thuộc.</p>
-      <button class="primary" type="button" id="btn-review" ${known.length < 4 ? 'disabled' : ''}>Ôn tập 5 câu</button>
+      <button class="primary" type="button" id="btn-review" ${known.length < 4 ? 'disabled' : ''}>Ôn tập ${Math.min(5, Math.max(4, known.length))} câu</button>
       ${known.length < 4 ? '<p style="margin:10px 0 0">Khám phá ít nhất 4 từ để bắt đầu ôn tập.</p>' : ''}
       <div class="groups">${groups.join('')}</div>`);
     $('btn-review').addEventListener('click', onReview);
     return p;
   }
 
-  /** Con dấu và bưu ảnh. `views`: mọi điểm ngắm đã biết theo vùng. */
-  stampBook(album: Record<string, string>, names: Record<string, string>) {
+  /** Con dấu và bưu ảnh. */
+  stampBook(album: Album) {
     const got = this.data.stamps, mark = (s: (typeof STAMPS)[number]) => `<div class="${got.includes(s.id) ? 'got' : ''}"><i lang="ja">${s.mark}</i>${s.vi}</div>`;
     const cards = Object.entries(album);
-    return this.openSheet(`<h2><span lang="ja">旅の記録</span>Kỷ niệm chuyến đi</h2>
+    return this.openSheet(`<h2><span lang="ja">旅の思い出</span>Kỷ niệm chuyến đi</h2>
       <p>${got.length} trên ${STAMPS.length} con dấu. Trò chuyện với người giữ dấu ở mỗi nơi để xin.</p>
       <h3>Sakuramachi</h3><div class="stamps">${STAMPS.filter((s) => s.region === 'town').map(mark).join('')}</div>
       <h3>Danh thắng</h3><div class="stamps">${STAMPS.filter((s) => s.region !== 'town').map(mark).join('')}</div>
       <h3>Bưu ảnh của bạn</h3>
-      ${cards.length ? `<div class="album">${cards.map(([id, src]) => `<figure><img src="${src}" alt=""><figcaption>${names[id] ?? ''}</figcaption></figure>`).join('')}</div>` : '<p>Đến một điểm ngắm cảnh có bảng 絶景 và bấm Chụp ảnh để có bưu ảnh đầu tiên.</p>'}`);
+      ${cards.length ? `<div class="album">${cards.map(([, p]) => `<figure><img src="${p.src}" alt=""><figcaption>${p.vi}<small>${p.place}</small></figcaption></figure>`).join('')}</div>` : '<p>Đến một điểm ngắm cảnh có bảng 絶景 và bấm Chụp ảnh để có bưu ảnh đầu tiên.</p>'}`);
   }
 
   // ——— Bản đồ tuyến ———
-  lineMap(here: RegionId, progress: (r: RegionInfo) => string, onRide: (id: RegionId) => void) {
+  lineMap(here: RegionId, progress: (r: RegionInfo) => string, onRide: (id: RegionId) => void, onFilm: (() => void) | null) {
     const p = this.openSheet(`<h2><span lang="ja">路線図</span>Đi đâu hôm nay?</h2>
       <p>Tàu chạy cả ngày lẫn đêm. Chọn một ga để lên đường.</p>
-      <ol class="line">${LINE.map((r) => `<li class="${r.id === here ? 'here' : ''}"><div><b lang="ja"><ruby>${r.ja}<rt>${r.ja === r.kana ? '' : r.kana}</rt></ruby></b> <span class="romaji">${r.romaji}</span><strong>${r.vi}</strong><p>${r.blurb}</p><small>${progress(r)}</small></div>${r.id === here ? '<em>Bạn đang ở đây</em>' : `<button class="primary" type="button" data-go="${r.id}">Đi</button>`}</li>`).join('')}</ol>`);
+      <ol class="line">${LINE.map((r) => `<li class="${r.id === here ? 'here' : ''}"><div><b lang="ja"><ruby>${r.ja}<rt>${r.ja === r.kana ? '' : r.kana}</rt></ruby></b> <span class="romaji">${r.romaji}</span><strong>${r.vi}</strong><p>${r.blurb}</p><small>${progress(r)}</small></div>${r.id === here ? `<em>Bạn đang ở đây${onFilm ? '<button class="plain" type="button" data-film>Xem lại cảnh mở đầu</button>' : ''}</em>` : `<button class="primary" type="button" data-go="${r.id}">Đi</button>`}</li>`).join('')}</ol>`);
     $('sheet').querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.addEventListener('click', () => { this.closeSheet(); onRide(b.dataset.go as RegionId); }));
+    $('sheet').querySelector('[data-film]')?.addEventListener('click', () => { this.closeSheet(); onFilm!(); });
     return p;
   }
 
@@ -297,18 +307,22 @@ export class UI {
   viewBar(v: Viewpoint, period: number, on: { time: (p: number) => void; photo: () => void; close: () => void }) {
     const s = $('scene');
     s.innerHTML = `<div class="caption">${speakBtn(v.ja)}<div><p class="ja" lang="ja">${ruby(v.ja)}</p><p class="romaji">${v.romaji}</p><p class="vi">${v.vi}</p></div></div>
-      <div class="tools"><div class="times" role="group" aria-label="Thời gian trong ngày">${PERIODS.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${i === period}" title="${p.vi}${i === v.best ? ', đẹp nhất ở đây' : ''}"><b lang="ja">${p.ja}</b>${i === v.best ? '<i></i>' : ''}</button>`).join('')}</div>
+      <div class="tools">${times(period, v.best)}
       <button class="primary" type="button" data-a="photo">Chụp ảnh</button><button class="plain" type="button" data-a="close">Rời đi</button></div>`;
     s.hidden = false;
-    s.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.addEventListener('click', () => { s.querySelectorAll('[data-p]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); on.time(Number(b.dataset.p)); }));
+    this.pickTime(s, on.time);
     s.querySelector('[data-a=photo]')!.addEventListener('click', on.photo);
     s.querySelector('[data-a=close]')!.addEventListener('click', on.close);
     this.voice(v.ja);
   }
-  rideBar(r: Ride, onLeave: () => void) {
+  private pickTime(s: HTMLElement, set: (p: number) => void) {
+    s.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.addEventListener('click', () => { s.querySelectorAll('[data-p]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); set(Number(b.dataset.p)); }));
+  }
+  rideBar(r: Ride, period: number, onTime: (p: number) => void, onLeave: () => void) {
     const s = $('scene');
-    s.innerHTML = `<div class="caption">${speakBtn(r.ja)}<div><p class="ja" lang="ja">${ruby(r.ja)}</p><p class="romaji">${r.romaji}</p><p class="vi">${r.vi}</p></div></div><div class="tools"><span>Kéo để ngắm xung quanh</span><button class="plain" type="button" data-a="close">Xuống (E)</button></div>`;
+    s.innerHTML = `<div class="caption">${speakBtn(r.ja)}<div><p class="ja" lang="ja">${ruby(r.ja)}</p><p class="romaji">${r.romaji}</p><p class="vi">${r.vi}</p></div></div><div class="tools"><span>Kéo để ngắm xung quanh</span>${times(period)}<button class="plain" type="button" data-a="close"><kbd>E</kbd>Xuống</button></div>`;
     s.hidden = false;
+    this.pickTime(s, onTime);
     s.querySelector('[data-a=close]')!.addEventListener('click', onLeave);
     this.voice(r.ja);
   }
@@ -361,12 +375,12 @@ export class UI {
 
   /** Ôn tập: ưu tiên từ còn yếu, xen kẽ nhìn chữ và nghe âm. */
   review(onAnswer: (id: string, ok: boolean) => void) {
-    const ids = shuffle(Object.keys(this.data.words)).sort((a, b) => this.data.words[a] - this.data.words[b]).slice(0, 5);
+    const ids = shuffle(Object.keys(this.data.words).filter((id) => wordById.has(id))).sort((a, b) => this.data.words[a] - this.data.words[b]).slice(0, 5);
     const pool = Object.keys(this.data.words).map((id) => wordById.get(id)!).filter(Boolean);
     let score = 0;
     const ask = (i: number) => {
       if (i >= ids.length) {
-        void this.openSheet(`<h2><span lang="ja">おつかれさま</span></h2><p>Bạn trả lời đúng ${score} trên ${ids.length} câu${score ? `, nhận ${score * 2} cánh hoa` : ''}.</p><button class="primary" type="button" id="btn-done">Trở lại thị trấn</button>`);
+        void this.openSheet(`<h2><span lang="ja">おつかれさま</span></h2><p>Bạn trả lời đúng ${score} trên ${ids.length} câu${score ? `, nhận ${score * 2} cánh hoa` : ''}.</p><button class="primary" type="button" id="btn-done">Chơi tiếp</button>`);
         $('btn-done').addEventListener('click', () => this.closeSheet());
         return;
       }

@@ -30,6 +30,15 @@ export const PRECINCT = { x0: -44.6, x1: 33.6, z0: -40, z1: 147 };
 export const inCourt = (x: number, z: number) => x < PRECINCT.x1 && z < 152 && z > (Math.abs(x) < 25.5 ? 26 : 63);
 /** Lối thoát ngầm A4: hầm thang hẹp, từ đáy nhìn lên thấy tháp lọt đúng khe tường. */
 export const PIT = { x0: 50.85, x1: 53.15, top: 131.8, foot: 139.3, end: 143.4, depth: 3.3 };
+/** Khe phong Momiji-dani phía tây quảng trường: suối nhỏ chảy từ thác đá xuống cống dưới đường. */
+export const GLEN = { x0: -46.2, x1: -6.9, z0: -131.4, z1: -74.6, water: RISE - 0.7 };
+export const STREAM: Path = { w: 3.5, pts: [[-31, -132], [-29, -125], [-24.6, -118], [-22.2, -110.5], [-24, -104], [-25, -98], [-25.8, -92], [-29.4, -86], [-31, -80], [-30.4, -73]] };
+export const BRIDGE = { x: -25, z: -98, half: 3.9, w: 2.2, rise: 0.5 };
+/** Khoảng cách tới tim suối. */
+export const streamDist = (x: number, z: number) => (x > GLEN.x0 && x < GLEN.x1 && z < GLEN.z1 + 1 && z > GLEN.z0 - 1 ? distTo([STREAM], x, z) + STREAM.w / 2 : 99);
+export const onBridge = (x: number, z: number, pad = 0) => Math.abs(z - BRIDGE.z) < BRIDGE.w / 2 + pad && Math.abs(x - BRIDGE.x) < BRIDGE.half + pad;
+/** Mặt cầu vồng nhẹ, hai đầu bằng mặt đất. */
+export const bridgeY = (x: number) => RISE + 0.17 + BRIDGE.rise * Math.max(0, 1 - ((x - BRIDGE.x) / BRIDGE.half) ** 2);
 export const POND = { x: 47, z: -13, rx: 23, rz: 12, level: -0.32 };
 export const STEPS = { x: AXIS, z0: -45.4, z1: -54.4, w: 6 };
 
@@ -40,7 +49,14 @@ export const PATHS: Path[] = [
   { w: 2.4, pts: [[31, 98], [40, 98], [60, 101], [86, 94]] },
   { w: 2.4, pts: [[-34, 20], [-18, 11], [6, 9], [24, 7]] },
 ];
-export const pathDist = (x: number, z: number) => distTo(PATHS, x, z);
+/** Lối đi trong khe phong, qua cầu đá rồi lên bệ ngắm. */
+export const GLEN_PATHS: Path[] = [
+  { w: 2.2, pts: [[-5.6, -98], [-13, -97.6], [-20.6, -98]] },
+  { w: 2.2, pts: [[-29.4, -98], [-34.4, -96.2], [-37.2, -90], [-37.6, -82], [-37.4, -74.2]] },
+  { w: 1.8, pts: [[-34.4, -96.8], [-36, -104], [-33.6, -110.6], [-30.8, -113.6]] },
+];
+const ALL = [...PATHS, ...GLEN_PATHS];
+export const pathDist = (x: number, z: number) => distTo(ALL, x, z);
 
 /** < 1 là trong mặt ao; bờ uốn lượn chứ không phải hình bầu dục đều. */
 export function pondDist(x: number, z: number) {
@@ -57,6 +73,12 @@ export function height(x: number, z: number): number {
   let h = RISE * smooth(-44.6, -55, z) * (1 - side) + roadY(z) * side;
   h += 0.15 * smooth(-72, -74.6, z);
   h *= 1 - smooth(-206, -226, z);
+  // Khe phong: lòng suối khoét sâu, hai bờ gò thấp phủ rêu
+  const d = streamDist(x, z);
+  if (d < 90) {
+    const rim = smooth(GLEN.x1, GLEN.x1 - 4, x) * smooth(GLEN.z1, GLEN.z1 - 4, z), walk = smooth(0.2, 3.4, distTo(GLEN_PATHS, x, z));
+    h += rim * walk * smooth(3, 7.5, d) * (0.25 + 1.1 * noise2(x * 0.12 + 7, z * 0.12)) - 1.5 * smooth(3.3, 1.1, d);
+  }
   // Bãi cỏ hơi gợn, phẳng dần quanh lối đi
   if (x > 41 && x < 108 && z < 140 && z > -44) h += 0.42 * noise2(x * 0.055 + 3, z * 0.05) * smooth(0.3, 5, pathDist(x, z)) * smooth(-44, -38, z) * smooth(108, 100, x) * smooth(140, 128, z) * smooth(41, 47, x);
   const p = pondDist(x, z);
@@ -77,9 +99,11 @@ export const inPit = (x: number, z: number, pad = 0) => x > PIT.x0 - pad && x < 
 export const pitY = (z: number) => -Math.min(PIT.depth, Math.max(0, Math.ceil((z - PIT.top) / ((PIT.foot - PIT.top) / 22) - 0.02) * (PIT.depth / 22)));
 
 const DECK: Area = { id: 'deck', ja: 'メインデッキ', kana: 'メインデッキ', romaji: 'Mein Dekki', vi: 'Đài quan sát chính' };
+const GLEN_AREA: Area = { id: 'momiji', ja: 'もみじ谷', kana: 'もみじだに', romaji: 'Momiji-dani', vi: 'Khe phong Momiji' };
 const AREAS: (Area & { hit: (x: number, z: number) => boolean })[] = [
+  { ...GLEN_AREA, hit: (x, z) => z < -75 && x < -7 },
   { id: 'tower', ja: '東京タワー', kana: 'とうきょうタワー', romaji: 'Tōkyō Tawā', vi: 'Chân Tháp Tokyo', hit: (_x, z) => z < -56 },
-  { id: 'station', ja: '芝公園駅前', kana: 'しばこうえんえきまえ', romaji: 'Shibakōen-ekimae', vi: 'Phố trước ga Shiba-kōen', hit: (_x, z) => z > 151.5 },
+  { id: 'station', ja: '芝公園駅前', kana: 'しばこうえんえきまえ', romaji: 'Shibakōen-ekimae', vi: 'Phố trước ga Shibakōen', hit: (_x, z) => z > 151.5 },
   { id: 'jizo', ja: '地蔵の小道', kana: 'じぞうのこみち', romaji: 'Jizō no komichi', vi: 'Lối nhỏ Địa Tạng', hit: (x, z) => x < -25 && z < 80 && z > -20 },
   { id: 'temple', ja: '増上寺', kana: 'ぞうじょうじ', romaji: 'Zōjō-ji', vi: 'Chùa Zōjō-ji', hit: (x, z) => x < 34 && z > 14 },
   { id: 'park', ja: '芝公園', kana: 'しばこうえん', romaji: 'Shiba Kōen', vi: 'Công viên Shiba', hit: () => true },

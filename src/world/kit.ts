@@ -5,7 +5,7 @@ export interface Collider { x0: number; x1: number; z0: number; z1: number; h: n
 export type Color = THREE.ColorRepresentation;
 
 /** Uniform dùng chung: thời gian chạy gió và độ sáng đèn ban đêm. */
-export const shared = { time: { value: 0 }, glow: { value: 0 }, /** Chiều cao khung hình tính bằng pixel thật, để cỡ điểm sáng không đổi theo màn hình. */ pointScale: { value: 900 } };
+export const shared = { time: { value: 0 }, glow: { value: 0 }, /** Chiều cao khung hình tính bằng pixel thật, để cỡ điểm sáng không đổi theo màn hình. */ pointScale: { value: 900 }, /** Đầu nhân vật; w = 1 khi camera đang theo sau, 0 khi ngắm cảnh. Dùng để làm tan những gì chắn ống kính. */ hero: { value: new THREE.Vector4(0, 0, 0, 0) } };
 
 /** Nét gãy của low-poly đến từ pháp tuyến phẳng tính sẵn (`facet`), không dùng `flatShading`: đạo hàm màn hình trên tam giác quá nhỏ cho ra điểm ảnh hỏng. */
 export const solidMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });

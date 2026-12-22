@@ -6,13 +6,13 @@ import type { NpcSpec, RegionContent, Word } from '../types';
 const words: Word[] = [
   { id: 'fj-mizuumi', ja: '{湖|みずうみ}', romaji: 'mizuumi', vi: 'hồ', root: 'Hán Việt: Hồ', ex: { ja: 'この {湖|みずうみ}は とても {広|ひろ}いです。', romaji: 'Kono mizuumi wa totemo hiroi desu.', vi: 'Hồ này rất rộng.' }, note: 'Đứng sau tên riêng, chữ 湖 đọc là こ (ko): 河口湖 (Kawaguchiko), hồ Kawaguchi.' },
   { id: 'fj-yama', ja: '{山|やま}', romaji: 'yama', vi: 'núi', root: 'Hán Việt: Sơn', ex: { ja: 'あの {山|やま}は {高|たか}いですね。', romaji: 'Ano yama wa takai desu ne.', vi: 'Ngọn núi kia cao nhỉ.' }, note: 'Trong 富士山 (Fujisan), chữ 山 đọc là さん chứ không đọc là やま.' },
-  { id: 'fj-yuki', ja: '{雪|ゆき}', romaji: 'yuki', vi: 'tuyết', root: 'Hán Việt: Tuyết', ex: { ja: '{山|やま}の {上|うえ}に {雪|ゆき}が あります。', romaji: 'Yama no ue ni yuki ga arimasu.', vi: 'Trên núi có tuyết.' }, note: 'Tháng Tư, tuyết trên núi Phú Sĩ còn đọng thành vệt trắng trong các khe núi. Nhìn qua ống nhòm này thấy rất rõ.' },
+  { id: 'fj-yuki', ja: '{雪|ゆき}', romaji: 'yuki', vi: 'tuyết', root: 'Hán Việt: Tuyết', ex: { ja: '{山|やま}の {上|うえ}に {雪|ゆき}が あります。', romaji: 'Yama no ue ni yuki ga arimasu.', vi: 'Trên núi có tuyết.' }, note: 'Tháng Tư, đỉnh Phú Sĩ vẫn phủ tuyết trắng, chỉ ở phần dưới tuyết mới tan thành từng vệt theo khe núi. Nhìn qua ống nhòm này thấy rất rõ.' },
   { id: 'fj-kumo', ja: '{雲|くも}', romaji: 'kumo', vi: 'mây', root: 'Hán Việt: Vân', ex: { ja: '{今日|きょう}は {雲|くも}が ありません。', romaji: 'Kyō wa kumo ga arimasen.', vi: 'Hôm nay trời không có mây.' }, note: 'Quán cà phê này tên là くも. Đám mây hình chiếc nón đậu trên đỉnh Phú Sĩ gọi là 笠雲 (kasagumo), thường báo trời sắp xấu.' },
   { id: 'fj-sora', ja: '{空|そら}', romaji: 'sora', vi: 'bầu trời', root: 'Hán Việt: Không', ex: { ja: '{空|そら}が {青|あお}いです。', romaji: 'Sora ga aoi desu.', vi: 'Bầu trời xanh.' }, note: 'Cổng này tên là 天空の鳥居 (Tenkū no torii), "cổng torii giữa trời". Trong 天空 và 空港 (kūkō, sân bay), chữ 空 đọc là くう.' },
   { id: 'fj-shima', ja: '{島|しま}', romaji: 'shima', vi: 'hòn đảo', root: 'Hán Việt: Đảo', ex: { ja: '{湖|みずうみ}の {中|なか}に {島|しま}が あります。', romaji: 'Mizuumi no naka ni shima ga arimasu.', vi: 'Giữa hồ có một hòn đảo.' }, note: 'Đảo nhỏ kia là うの島 (Unoshima), hòn đảo duy nhất trong năm hồ quanh núi Phú Sĩ.' },
   { id: 'fj-fune', ja: '{船|ふね}', romaji: 'fune', vi: 'thuyền, tàu thủy', root: 'Hán Việt: Thuyền', ex: { ja: '{赤|あか}い {船|ふね}に {乗|の}ります。', romaji: 'Akai fune ni norimasu.', vi: 'Tôi lên chiếc thuyền màu đỏ.' }, note: 'Lên phương tiện nào thì dùng trợ từ に: 船に乗ります (fune ni norimasu).' },
   { id: 'fj-hakucho', ja: '{白鳥|はくちょう}', romaji: 'hakuchō', vi: 'thiên nga', root: 'Hán Việt: Bạch điểu', ex: { ja: '{白鳥|はくちょう}の ボートは かわいいです。', romaji: 'Hakuchō no bōto wa kawaii desu.', vi: 'Chiếc thuyền thiên nga dễ thương quá.' }, note: '白 là trắng, 鳥 là chim. Thuyền đạp hình thiên nga gọi là スワンボート (suwan bōto).' },
-  { id: 'fj-koen', ja: '{公園|こうえん}', romaji: 'kōen', vi: 'công viên', root: 'Hán Việt: Công viên', ex: { ja: '{公園|こうえん}で {写真|しゃしん}を {撮|と}ります。', romaji: 'Kōen de shashin o torimasu.', vi: 'Tôi chụp ảnh ở công viên.' }, note: 'Nơi này là 大石公園 (Ōishi kōen). Nhớ kéo dài âm ō.' },
+  { id: 'fj-koen', ja: '{公園|こうえん}', romaji: 'kōen', vi: 'công viên', root: 'Hán Việt: Công viên', ex: { ja: '{公園|こうえん}で {写真|しゃしん}を {撮|と}ります。', romaji: 'Kōen de shashin o torimasu.', vi: 'Tôi chụp ảnh ở công viên.' }, note: 'Nơi này là 大石公園 (Ōishi Kōen). Nhớ kéo dài âm ō.' },
   { id: 'fj-mori', ja: '{森|もり}', romaji: 'mori', vi: 'rừng', root: 'Hán Việt: Sâm', ex: { ja: '{森|もり}の {中|なか}は {静|しず}かです。', romaji: 'Mori no naka wa shizuka desu.', vi: 'Trong rừng rất yên tĩnh.' }, note: 'Ba chữ 木 (cây) xếp lại thành 森, tức là rất nhiều cây.' },
   { id: 'fj-ryokan', ja: '{旅館|りょかん}', romaji: 'ryokan', vi: 'nhà trọ kiểu Nhật', root: 'Hán Việt: Lữ quán', ex: { ja: 'この {旅館|りょかん}は {古|ふる}いです。', romaji: 'Kono ryokan wa furui desu.', vi: 'Nhà trọ này lâu đời rồi.' }, note: 'Ở ryokan, khách thường ngủ trên nệm futon và mặc áo yukata.' },
   { id: 'fj-onsen', ja: '{温泉|おんせん}', romaji: 'onsen', vi: 'suối nước nóng', root: 'Hán Việt: Ôn tuyền', ex: { ja: '{旅館|りょかん}に {温泉|おんせん}が あります。', romaji: 'Ryokan ni onsen ga arimasu.', vi: 'Trong nhà trọ có suối nước nóng.' }, note: 'Bồn này là 足湯 (ashiyu), chỉ để ngâm chân. Trên bản đồ, suối nước nóng có ký hiệu ♨.' },
@@ -22,17 +22,36 @@ const words: Word[] = [
 /** Cách đếm đồ vật chung: năm, sáu, bảy cái. */
 const COUNT: Record<number, [string, string]> = { 5: ['{五|いつ}つ', 'itsutsu'], 6: ['{六|むっ}つ', 'muttsu'], 7: ['{七|なな}つ', 'nanatsu'] };
 
+/** Minato nhờ đếm thuyền; người chơi đã ra tận chỗ đàn thiên nga. */
+const ASKED = 'fuji:asked', COUNTED = 'fuji:counted';
+
 const npcs: NpcSpec[] = [
   {
     id: 'fj-minato', ja: 'みなと', vi: 'Minato, người trông bến thuyền', pitch: 0.95, stamp: 'fuji', goal: 'Gặp Minato ở bến thuyền thiên nga',
     async talk(t) {
       if (t.hasStamp('fuji')) { await minatoAgain(t); return; }
-      await greet(t, 'Minato');
-      await t.say({ ja: '{河口湖|かわぐちこ}へ ようこそ。わたしは みなとです。', romaji: 'Kawaguchiko e yōkoso. Watashi wa Minato desu.', vi: 'Chào mừng bạn đến hồ Kawaguchi. Mình là Minato.' });
-      await t.say({ ja: 'あの {白|しろ}い ボートを {見|み}てください。{白鳥|はくちょう}ですよ。', romaji: 'Ano shiroi bōto o mite kudasai. Hakuchō desu yo.', vi: 'Bạn nhìn mấy chiếc thuyền trắng kia xem. Là thiên nga đấy.' });
-      await t.say({ ja: '{白|しろ}い ボートは いくつ ありますか。', romaji: 'Shiroi bōto wa ikutsu arimasu ka.', vi: 'Có mấy chiếc thuyền trắng?' });
-      await t.choose('Đếm các thuyền trắng buộc ở cầu tàu, đừng đếm chiếc màu hồng. Muốn nhìn kỹ hơn, nhấn Esc, ra cầu tàu đếm rồi quay lại.', Object.entries(COUNT).map(([n, [ja, romaji]]) => ({
-        ja: `${ja}です。`, romaji: `${romaji[0].toUpperCase()}${romaji.slice(1)} desu.`, vi: `Có ${n} chiếc.`, ok: Number(n) === SWANS, why: `${ja} (${romaji}) là ${n} chiếc. Đếm lại thử xem.`,
+      if (!t.flag(ASKED)) {
+        await greet(t, 'Minato');
+        await t.say({ ja: '{河口湖|かわぐちこ}へ ようこそ。わたしは みなとです。', romaji: 'Kawaguchiko e yōkoso. Watashi wa Minato desu.', vi: 'Chào mừng bạn đến hồ Kawaguchi. Mình là Minato.' });
+        await t.say({ ja: 'あの {白|しろ}い ボートを {見|み}てください。{白鳥|はくちょう}ですよ。', romaji: 'Ano shiroi bōto o mite kudasai. Hakuchō desu yo.', vi: 'Bạn nhìn mấy chiếc thuyền trắng kia xem. Là thiên nga đấy.' });
+        await t.say({ ja: '{白|しろ}い ボートを {数|かぞ}えてください。', romaji: 'Shiroi bōto o kazoete kudasai.', vi: 'Bạn đếm giúp mình số thuyền trắng nhé.' });
+        await t.explain('Đi hết cầu tàu rồi rẽ trái, tới cạnh đàn thiên nga và nhấn E, rồi đếm. Chỉ đếm thuyền trắng, đừng đếm chiếc màu hồng. Xong thì quay lại gặp Minato.');
+        t.setFlag(ASKED);
+        return;
+      }
+      if (!t.flag(COUNTED)) {
+        await t.say({ ja: 'もう {数|かぞ}えましたか。', romaji: 'Mō kazoemashita ka.', vi: 'Bạn đếm xong chưa?' });
+        await t.choose('Bạn chưa ra tới chỗ đàn thiên nga ở cuối cầu tàu.', [
+          { ja: 'いいえ、まだです。', romaji: 'Iie, mada desu.', vi: 'Chưa, tôi chưa đếm.', ok: true },
+          { ja: 'はい、いただきます。', romaji: 'Hai, itadakimasu.', vi: 'Vâng, tôi xin phép dùng bữa.', why: 'いただきます là câu nói trước khi ăn.' },
+          { ja: 'さようなら。', romaji: 'Sayōnara.', vi: 'Tạm biệt.', why: 'さようなら là lời tạm biệt. Minato hỏi もう〜ましたか (đã... chưa).' },
+        ]);
+        await t.explain('まだです (mada desu) nghĩa là "vẫn chưa". Hãy ra cuối cầu tàu, rẽ trái tới cạnh đàn thiên nga, nhấn E, rồi quay lại.');
+        return;
+      }
+      await t.say({ ja: 'おかえりなさい。{白|しろ}い ボートは いくつ ありましたか。', romaji: 'Okaerinasai. Shiroi bōto wa ikutsu arimashita ka.', vi: 'Bạn về rồi à. Có mấy chiếc thuyền trắng?' });
+      await t.choose('Bạn đã đếm được mấy chiếc thuyền trắng ở cầu tàu?', Object.entries(COUNT).map(([n, [ja, romaji]]) => ({
+        ja: `${ja} ありました。`, romaji: `${romaji[0].toUpperCase()}${romaji.slice(1)} arimashita.`, vi: `Có ${n} chiếc.`, ok: Number(n) === SWANS, why: `${ja} (${romaji}) là ${n} chiếc. Nhìn ra cầu tàu đếm lại thử xem.`,
       })));
       await t.explain('Đếm đồ vật nói chung thì dùng {一|ひと}つ (hitotsu), {二|ふた}つ (futatsu), {三|みっ}つ (mittsu)… cho tới {十|とお} (tō). Muốn hỏi "mấy cái", nói いくつ (ikutsu).');
       await t.say({ ja: '{湖|みずうみ}の {中|なか}に {島|しま}が ありますね。{富士山|ふじさん}の {右|みぎ}ですか、{左|ひだり}ですか。', romaji: 'Mizuumi no naka ni shima ga arimasu ne. Fujisan no migi desu ka, hidari desu ka.', vi: 'Giữa hồ có một hòn đảo nhỉ. Nó ở bên phải hay bên trái núi Phú Sĩ?' });
@@ -42,7 +61,7 @@ const npcs: NpcSpec[] = [
         { ja: '{上|うえ}です。', romaji: 'Ue desu.', vi: 'Ở phía trên.', why: '{上|うえ} (ue) là phía trên. Minato hỏi {右|みぎ} (phải) hay {左|ひだり} (trái).' },
       ]);
       await t.say({ ja: 'そうです。じゃあ、{富士山|ふじさん}は {何|なん}メートルですか。', romaji: 'Sō desu. Jā, Fujisan wa nan-mētoru desu ka.', vi: 'Đúng rồi. Thế núi Phú Sĩ cao bao nhiêu mét?' });
-      await t.say({ ja: 'さんぜん ななひゃく ななじゅうろくメートルですよ。', romaji: 'Sanzen nanahyaku nanajū-roku mētoru desu yo.', vi: '' }, { hideVi: true });
+      await t.say({ ja: 'さんぜん ななひゃく ななじゅうろくメートルですよ。', romaji: 'Sanzen nanahyaku nanajūroku mētoru desu yo.', vi: '' }, { hideVi: true });
       await t.choose('Minato vừa nói núi cao bao nhiêu mét?', [
         { ja: '3776 m', romaji: '', vi: 'Núi Phú Sĩ cao 3.776 mét.', ok: true },
         { ja: '3376 m', romaji: '', vi: '3.376 mét', why: '300 đọc là さんびゃく (sanbyaku). Minato nói ななひゃく (nanahyaku).' },
@@ -78,7 +97,7 @@ const npcs: NpcSpec[] = [
       await t.choose('Nhìn quanh vườn rồi chọn màu bạn thích.', [
         { ja: '{黄色|きいろ}い {花|はな}が {好|す}きです。', romaji: 'Kiiroi hana ga suki desu.', vi: 'Cháu thích hoa màu vàng.', ok: true },
         { ja: '{赤|あか}い {花|はな}が {好|す}きです。', romaji: 'Akai hana ga suki desu.', vi: 'Cháu thích hoa màu đỏ.', ok: true },
-        { ja: '{花|はな}を {食|た}べます。', romaji: 'Hana o tabemasu.', vi: 'Cháu ăn hoa.', why: '{食|た}べます (tabemasu) là ăn. Bà hỏi {好|す}き (suki), tức là thích.' },
+        { ja: 'はい、{好|す}きです。', romaji: 'Hai, suki desu.', vi: 'Vâng, cháu thích.', why: 'Câu hỏi có {何色|なにいろ} (màu gì) thì không trả lời bằng はい. Hãy nói tên màu.' },
       ]);
       await t.say({ ja: 'じゃあ、その {色|いろ}で {描|か}きましょう。', romaji: 'Jā, sono iro de kakimashō.', vi: 'Vậy bà sẽ vẽ bằng màu đó.' });
       t.setFlag('fuji:haru');
@@ -128,4 +147,12 @@ const haruAgain: Script = async (t) => {
   await t.say({ ja: 'ありがとう。ゆっくり {見|み}ていってくださいね。', romaji: 'Arigatō. Yukkuri mite itte kudasai ne.', vi: 'Cảm ơn cháu. Cháu cứ thong thả ngắm nhé.' });
 };
 
-export const fuji: RegionContent = { words, npcs };
+export const fuji: RegionContent = {
+  words, npcs,
+  goal: (t) => (t.hasStamp('fuji') || !t.flag(ASKED) ? null : t.flag(COUNTED) ? { text: 'Quay lại kể cho Minato: có mấy chiếc thuyền trắng?', npc: 'fj-minato' } : { text: 'Ra cuối cầu tàu, đếm những chiếc thuyền thiên nga trắng' }),
+  afterInspect: (w, t) => {
+    if (w.id !== 'fj-hakucho' || !t.flag(ASKED) || t.flag(COUNTED)) return null;
+    t.setFlag(COUNTED);
+    return 'Đếm thử nào: ひとつ、ふたつ、みっつ… Đếm xong thì quay lại kể cho Minato.';
+  },
+};

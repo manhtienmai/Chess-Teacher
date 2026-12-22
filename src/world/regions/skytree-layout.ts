@@ -30,8 +30,17 @@ export const LANE = { z: 64, half: 4.1, runs: [[-12.4, 15.2], [24.8, 66.2]] as X
 export const CROSS = { x: 20, half: 4.4 };
 export const GARDEN: Rect = { x0: -16, x1: 54, z0: 81, z1: 142 };
 export const POND = { x: 15, z: 108, rx: 25, rz: 17, y: -0.42 };
+/** Chỗ đứng ngắm tháp soi bóng ở mép nam của hồ, thẳng trục với tháp. */
+export const SAKASA = { x: 20 };
 export const PIER: Rect = { x0: 25, x1: 43, z0: -17.6, z1: -12 };
-const PIER_Y = -2.35;
+export const PIER_Y = -2.35;
+/** Ba bậc xuống bến phao, chỗ duy nhất hở trên lan can thềm sông. */
+export const PIER_STEPS = { x: 34, half: 1.7, z: -12.05, run: 1.2, n: 3 };
+/** Nhà ngọn lửa vàng: đứng bên kia đường xe để không che tháp khi đi trên cầu. */
+export const FLAME = { x: 138, z: -178, s: 1.14 };
+/** Bể nước nông ở cánh bắc quảng trường tháp, soi bóng chân tháp. */
+export const BASIN: Rect = { x0: -38, x1: -12, z0: -525, z1: -508 };
+export const BASIN_Y = 0.24;
 /** Bậc xuống thềm sông: chiếu nghỉ ở `top`, đi xuống theo `dir` dọc trục x. */
 export const STAIRS = [{ top: 47, dir: 1 }, { top: -66, dir: -1 }] as const;
 export const STAIR_RUN = 4.4, STAIR_W = 2.3, LANDING = 2.6;
@@ -68,7 +77,10 @@ export function height(x: number, z: number): number {
     return p < 1.02 ? Math.max(-1.3, -(1.02 - p) * 6) : 0;
   }
   if (z > RIVER.z1) return (z > WALL.west - STAIR_W ? stairY(x) : null) ?? TERRACE_Y;
-  if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0) return PIER_Y;
+  if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0) {
+    const u = (PIER_STEPS.z - z) / PIER_STEPS.run;
+    return Math.abs(x - PIER_STEPS.x) > PIER_STEPS.half || u >= 1 ? PIER_Y : TERRACE_Y + ((PIER_Y - TERRACE_Y) * Math.ceil(Math.max(0.01, u) * PIER_STEPS.n)) / (PIER_STEPS.n + 1);
+  }
   if (z > RIVER.z0) return WATER_Y - 1.4;
   return z > WALL.east ? TERRACE_Y : 0;
 }
@@ -78,12 +90,16 @@ const WALK: Rect[] = [
   { x0: 77.6, x1: 99.9, z0: 5, z1: 103 }, { x0: 69, x1: 79, z0: 57.4, z1: 70.6 }, { x0: -28, x1: 80, z0: 60.3, z1: 67.7 },
   { x0: CROSS.x - 3.9, x1: CROSS.x + 3.9, z0: 13, z1: 62 }, { x0: CROSS.x - 3.9, x1: CROSS.x + 3.9, z0: 66, z1: 84 },
   { x0: -27.5, x1: -13.2, z0: 50, z1: 78 }, { x0: -27, x1: -14.4, z0: 13, z1: 52 }, { x0: -78, x1: -26, z0: 44, z1: 88 },
+  // Bậc thềm rộng và hiên chánh điện
+  { x0: -83, x1: -74, z0: 55.9, z1: 72.1 }, { x0: -89.4, x1: -81.5, z0: 46.8, z1: 81.2 },
+  // Sân lát đá quanh chân tháp năm tầng
+  { x0: PAGODA.x - 15, x1: PAGODA.x + 13.4, z0: 86, z1: PAGODA.z + 14.4 },
   { x0: GARDEN.x0 + 1.2, x1: GARDEN.x1 - 1.2, z0: GARDEN.z0 + 1, z1: GARDEN.z1 - 1.6 },
   { x0: -112, x1: 100.2, z0: -4.5, z1: 21.4 },
   { x0: -112, x1: 91.5, z0: -11.45, z1: -5.35 }, { x0: PIER.x0 + 0.5, x1: PIER.x1 - 0.5, z0: PIER.z0 + 0.5, z1: -10.5 },
   ...STAIRS.map(({ top, dir }) => ({ x0: Math.min(top - dir * 0.4, top - dir * (LANDING - 0.4)), x1: Math.max(top - dir * 0.4, top - dir * (LANDING - 0.4)), z0: -7, z1: -4 })),
   { x0: BRIDGE.walk[0], x1: BRIDGE.walk[1], z0: -140, z1: 14 },
-  { x0: 36, x1: 100.2, z0: -146.6, z1: -132.8 }, { x0: 43.2, x1: 56.8, z0: -172, z1: -145 },
+  { x0: 36, x1: 100.2, z0: -146.6, z1: -132.8 }, { x0: 84, x1: 100.2, z0: -151.6, z1: -145 }, { x0: 43.2, x1: 56.8, z0: -172, z1: -145 },
   { x0: TOWER.x - 58, x1: TOWER.x + 58, z0: TOWER.z + 14, z1: TOWER.z + 60.5 }, { x0: TOWER.x - 23.4, x1: TOWER.x + 23.4, z0: TOWER.z + 58, z1: TOWER.z + 102 },
 ];
 const inside = (x: number, z: number) => {

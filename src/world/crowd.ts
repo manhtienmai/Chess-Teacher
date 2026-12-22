@@ -18,12 +18,15 @@ const ACC = { always: 0, backpack: 1, umbrella: 2, long: 4, phone: 8, cap: 16 } 
 
 class Doll {
   private list: THREE.BufferGeometry[] = [];
+  /** Các nét trên khuôn mặt. */
+  readonly face: THREE.BufferGeometry[] = [];
   add(g: THREE.BufferGeometry, slot: number, bone: number, at: V3, o: { rot?: V3; scale?: V3; color?: string; acc?: number } = {}) {
     const { rot = [0, 0, 0], scale = [1, 1, 1], color = '#ffffff', acc = 0 } = o, n = g.index ? g.toNonIndexed() : g, k = n.attributes.position.count, c = new THREE.Color(color), col = new Float32Array(k * 3), tag = new Float32Array(k * 3);
     for (const a of Object.keys(n.attributes)) if (a !== 'position' && a !== 'normal') n.deleteAttribute(a);
     for (let i = 0; i < k; i++) { c.toArray(col, i * 3); tag.set([bone, slot, acc], i * 3); }
     n.setAttribute('color', new THREE.BufferAttribute(col, 3)); n.setAttribute('aTag', new THREE.BufferAttribute(tag, 3));
     this.list.push(n.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale))));
+    if (bone === BONE.head && slot === SLOT.fixed && !acc) this.face.push(n);
   }
   done() { const g = mergeGeometries(this.list)!; this.list.forEach((q) => q.dispose()); return g; }
 }
@@ -65,6 +68,11 @@ function person(yukata: boolean) {
     d.add(new THREE.CircleGeometry(0.034, 5), S.fixed, B.head, [s * 0.152, HEAD - 0.09, 0.219], { rot: [0.24, s * 0.62, 0], color: '#f0a893' });
   }
   d.add(new THREE.CircleGeometry(0.026, 4, Math.PI, Math.PI), S.fixed, B.head, [0, HEAD - 0.092, 0.247], { rot: [0.3, 0, 0], scale: [1, 0.62, 1], color: '#a3473f' });
+  // Mắt, má, miệng là hình phẳng: uốn theo hộp sọ để nhìn nghiêng không thò ra ngoài khuôn mặt
+  for (const g of d.face) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i) - HEAD, z = p.getZ(i), k = (z > 0.2525 ? 1.004 : 0.994) / Math.hypot(x / 0.262, y / 0.249, z / 0.2515); p.setXYZ(i, x * k, y * k + HEAD, z * k); }
+  }
   // Phụ kiện
   d.add(new THREE.BoxGeometry(0.29, 0.36, 0.15), S.accent, B.body, [0, 0.76, -0.235], { acc: ACC.backpack }); d.add(new THREE.PlaneGeometry(0.2, 0.13), S.fixed, B.body, [0, 0.7, -0.315], { rot: [0, Math.PI, 0], acc: ACC.backpack, color: '#e9e2d2' });
   const u: V3 = [0.2, 0, 0.24];
@@ -94,6 +102,7 @@ const RIG = /* glsl */ `
       else if(pose>3.5){ r.x=-.7; r.z=-s*.12; }
       if(mod(floor(iBag.x/2.),2.)>.5&&s>0.){ r.x=-1.0; r.z=0.; } }             // cầm ô
     else if(b>4.5){ o=vec3(0.,1.02,0.); r.x=iMove.z; r.y=iMove.w; }
+    if(b>4.5&&abs(aTag.y-3.)<.5&&mod(floor(iBag.x/16.),2.)>.5){ vec3 hc=vec3(0.,1.22,0.); p=hc+(p-hc)*(p.y>hc.y+.02?vec3(.92,.82,.92):vec3(.97)); } // tóc nằm gọn trong mũ
     p-=o; rx(p,r.x); rx(n,r.x); ry(p,r.y); ry(n,r.y); rz(p,r.z); rz(n,r.z); p+=o;
     p.y+=abs(cos(iMove.x))*.045*min(st*1.6,1.)-.36*sit;
     if(aTag.z>.5&&mod(floor(iBag.x/aTag.z),2.)<.5) p=vec3(0.);                 // không mang phụ kiện này
@@ -104,14 +113,20 @@ function skinMaterial(yukata: boolean) {
   const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
   m.customProgramCacheKey = () => `crowd-${yukata}`;
   m.onBeforeCompile = (s) => {
-    s.uniforms.uGlow = shared.glow;
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 iTop,iBot,iHair,iAcc; attribute float iSkin; varying vec4 vLoc; ${RIG}`)
+    s.uniforms.uGlow = shared.glow; s.uniforms.uHero = shared.hero;
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 iTop,iBot,iHair,iAcc; attribute float iSkin; varying vec4 vLoc; varying float vSeen; uniform vec4 uHero; ${RIG}`)
       .replace('#include <color_vertex>', `float sl=aTag.y; vLoc=vec4(position,sl);
         vColor=vec4(sl<.5?color:sl<1.5?iTop:sl<2.5?iBot:sl<3.5?iHair:sl<4.5?mix(vec3(.93,.68,.5),vec3(.78,.47,.3),iSkin):iAcc,1.);`)
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=normal,rigged=position; rig(rigged,objectNormal);').replace('#include <begin_vertex>', 'vec3 transformed=rigged;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vLoc;').replace('#include <color_fragment>', `#include <color_fragment>
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=normal,rigged=position; rig(rigged,objectNormal);').replace('#include <begin_vertex>', `vec3 transformed=rigged;
+        // Ai đứng sát ống kính, hoặc chen giữa ống kính và nhân vật, thì tan dần
+        vec3 who=(modelMatrix*instanceMatrix*vec4(0.,1.,0.,1.)).xyz, ray=uHero.xyz-cameraPosition; float gap=distance(who.xz,cameraPosition.xz)+max(0.,abs(who.y-cameraPosition.y)-1.2), len=length(ray.xz)+1e-3, along=dot(who.xz-cameraPosition.xz,ray.xz)/len;
+        float aside=abs((who.x-cameraPosition.x)*ray.z-(who.z-cameraPosition.z)*ray.x)/len; vSeen=smoothstep(mix(2.6,1.3,uHero.w),mix(4.,2.3,uHero.w),gap);
+        if(uHero.w>.5&&len<16.&&along>0.) vSeen=min(vSeen,max(smoothstep(.34,.72,aside),smoothstep(len-1.1,len-.6,along))); vSeen=smoothstep(.36,.64,vSeen);`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vLoc; varying float vSeen;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(vSeen<.995&&vSeen<=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))+.004) discard;').replace('#include <color_fragment>', `#include <color_fragment>
       ${yukata ? `if(vLoc.w>.5&&vLoc.w<1.5){ // hoa văn yukata
-        vec2 q=vec2(atan(vLoc.x,vLoc.z)*2.2,vLoc.y*7.5); q.x+=.5*mod(floor(q.y),2.); vec2 f=fract(q)-.5; float a=atan(f.y,f.x),r=length(f); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.92,.86),smoothstep(.02,-.02,r-(.17+.06*cos(a*5.)))*.85); }` : ''}`);
+        vec2 q=vec2(atan(vLoc.x,vLoc.z)*2.2,vLoc.y*7.5); q.x+=.5*mod(floor(q.y),2.); vec2 f=fract(q)-.5; float a=atan(f.y,f.x),r=length(f); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.92,.86),smoothstep(.02,-.02,r-(.17+.06*cos(a*5.)))*.85); }` : ''}`)
+      // Da và mắt chỉ nhận một phần bóng đổ, để khuôn mặt luôn sáng sủa
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\(([^;]*)\) : 1\.0;/g, (all, args: string) => (args.includes('directionalShadowMap') ? `{ float sh=(directLight.visible&&receiveShadow)?getShadow(${args}):1.; directLight.color*=(vLoc.w>3.5&&vLoc.w<4.5||vLoc.w<.5)?max(sh,.78):sh; }` : all)));
   };
   return m;
 }
@@ -175,7 +190,7 @@ export class Crowd {
       for (let i = 0; i < n;) {
         const dir: 1 | -1 = r() < 0.5 ? 1 : -1, v0 = 1.0 + r() * 0.45, s = w.waits?.length ? (dir > 0 ? r() * 0.8 : t.len - r() * 0.8) : ((i + r() * 0.8) / n) * t.len, side = W * (0.08 + r() * 0.34), kim = r() < yukata, shade = r() < umbrella; // đi bên trái theo chiều đi
         add({ walk: k, s, dir, side, v0 }, kim, 0, shade); i++;
-        if (i < n && r() < 0.3) { add({ walk: k, s: s - 0.1 * dir, dir, side: side + (side > W * 0.24 ? -0.62 : 0.62), v0 }, kim ? r() < 0.8 : r() < 0.06, 0, false); i++; } // đi đôi
+        if (i < n && r() < 0.3) { add({ walk: k, s: s - 0.1 * dir, dir, side: side + (side > W * 0.24 ? -0.8 : 0.8), v0 }, kim ? r() < 0.8 : r() < 0.06, 0, false); i++; } // đi đôi
       }
     });
     standers.slice(0, lite ? Math.ceil(standers.length * 0.6) : undefined).forEach((p) => add({ x: p.x, z: p.z, face: p.face, lift: p.lift ?? 0 }, p.yukata ?? r() < yukata, { stand: 0, photo: 1, point: 2, look: 3, sit: 4 }[p.pose ?? 'stand'], (p.pose ?? 'stand') === 'stand' && r() < umbrella));
@@ -210,12 +225,12 @@ export class Crowd {
         for (const g of waits) { const d = (g.s - b.s) * b.dir; if (d > -0.2 && d < 1.2 + b.reach && !walkState(g.group)) want = d < 0.25 + b.reach ? 0 : want * 0.6; }
         for (const c of this.people) if (c !== b && c.walk === b.walk && c.dir === b.dir) { const d = (c.s - b.s) * b.dir; if (d > 0.05 && d < 0.95 && Math.abs(c.side - b.side) < 0.42) want = Math.min(want, c.v * 0.92); }
         let push = 0;
-        if (player) { const dx = player.x - b.x, dz = player.z - b.z, d = Math.hypot(dx, dz); if (d < 1.5) { const f = Math.sin(b.face) * dx + Math.cos(b.face) * dz, left = Math.cos(b.face) * dx - Math.sin(b.face) * dz; push = f > -0.4 ? (left > 0 ? -0.75 : 0.75) * (1 - d / 1.7) : 0; if (d < 0.65 && f > 0) want = 0.12; } }
+        if (player) { const dx = player.x - b.x, dz = player.z - b.z, d = Math.hypot(dx, dz); if (d < 2.6) { const f = Math.sin(b.face) * dx + Math.cos(b.face) * dz, left = Math.cos(b.face) * dx - Math.sin(b.face) * dz; push = f > -0.4 && Math.abs(left) < 1.05 ? (left > 0 ? -1 : 1) * (1.05 - Math.abs(left)) * Math.min(1, (2.6 - d) * 1.1) : 0; if (d < 0.8 && f > 0.2) want = 0.15; } }
         b.nudge += (push - b.nudge) * damp(4, dt); b.v += (want - b.v) * damp(5, dt);
         b.s += b.v * b.dir * dt;
         if (t.closed) b.s = t.wrap(b.s); else if (b.s > t.len || b.s < 0) { b.s = clamp(b.s, 0, t.len); b.dir = b.dir > 0 ? -1 : 1; b.side = -b.side; b.v = 0; } // hết lối thì quay lại
         b.side += (b.home - b.side) * damp(1.1, dt);
-        t.at(b.s, T, clamp(b.side + b.nudge, -w * 0.5, w * 0.5) * b.dir);
+        t.at(b.s, T, clamp(b.side + b.nudge, -w * 0.5 - 0.2, w * 0.5 + 0.2) * b.dir);
         b.x = T.x; b.z = T.z; const face = Math.atan2(T.dx * b.dir, T.dz * b.dir) + b.nudge * 0.35 * Math.min(1, b.v); b.face = dt ? turn(b.face, face, damp(8, dt)) : face;
         b.phase += dt * (b.v > 0.15 ? 3.2 + b.v * 2.6 : 0); stride = 0.44 * Math.min(1, b.v / 1.1) * (b.set ? 0.75 : 1);
         if (b.v < 0.2) yaw *= 1.8; else yaw *= 0.7;

@@ -1,9 +1,9 @@
-import { konbini } from '../buildings';
-import { StreetKit, brickApartment, busStop, cables, menuBoard, planter, pot, crates, road, stopMark, streetLamp, streetWall, towerBlock, zakkyo, type RoadPlan, type ShopKind } from '../city';
+import { StreetKit, brickApartment, busStop, cables, crates, guardPipe, menuBoard, planter, pot, road, stopMark, streetLamp, towerBlock, zakkyo, type RoadPlan, type ShopKind } from '../city';
 import { FONT } from '../kit';
-import { bicycle, vending } from '../props';
+import { bicycle } from '../props';
 import type { Route } from '../traffic';
 import { AVENUE, AVENUE_HALF, AXIS, EAST, NORTH, PIT, RISE, ROAD_HALF, STREET, STREET_HALF, WEST, pitY, roadY } from './tower-layout';
+import { boutique, konbiniShop, vendingBox, type Trade } from './tower-shops';
 
 type XZ = [number, number];
 const KERB = 0.19, ASPHALT = '#626369', SLAB = '#bfb6a8', METRO = '#0f63ad';
@@ -25,11 +25,22 @@ function sideRoad(k: StreetKit, x: number, inner: -1 | 1) {
   for (let z = WEST.z0 + 24; z < WEST.z1; z += 48) k.at(x + inner * 3.7, roadY(z) + KERB, z, (-inner * Math.PI) / 2, () => streetLamp(k));
 }
 
+/** Rào ống dọc đại lộ, tự đặt để mở lối trọn bề ngang tam môn và chỗ xe buýt đón khách. */
+function avenueRails(k: StreetKit) {
+  const E = AVENUE.width / 2 + 0.38, lamps = { n: [-11.6, 24.4, 64.4, 104.4], s: [-35.6, 4.4, 48.4, 84.4] };
+  for (const [side, posts] of [[-1, lamps.n], [1, lamps.s]] as const) for (let x = AVENUE.x0 + 2.6; x < AVENUE.x1 - 1.6; x += 4) {
+    const near = (c: number, r: number) => Math.abs(x - c) < r;
+    if (near(-16, 4.3) || near(44, 4.3) || posts.some((q) => near(q, 2.3)) || (side > 0 ? near(AXIS, 4.9) : near(0, 14.6) || near(70, 3.4))) continue;
+    k.at(x, KERB, AVENUE.z + side * E, 0, () => guardPipe(k, 3.2));
+  }
+}
+
 /** `k` gom phần phía nam, `kn` phần phía bắc, để khuất bên nào khỏi vẽ bên đó. */
 export function roads(k: StreetKit, kn: StreetKit, lite: boolean): Roads {
   const cx = (AVENUE.x0 + AVENUE.x1) / 2, len = AVENUE.x1 - AVENUE.x0;
   let avenue!: RoadPlan, north!: RoadPlan, street!: RoadPlan;
-  k.at(cx, 0, AVENUE.z, Math.PI / 2, () => { avenue = road(k, { len, width: AVENUE.width, walk: [AVENUE.walk, AVENUE.walk], zebra: [-16 - cx, 44 - cx], gaps: [{ z: AXIS - cx, w: STREET.width, side: -1 }], lamps: 40, name: '芝公園', centre: 'yellow', planters: false, seed: 3 }); });
+  k.at(cx, 0, AVENUE.z, Math.PI / 2, () => { avenue = road(k, { len, width: AVENUE.width, walk: [AVENUE.walk, AVENUE.walk], zebra: [-16 - cx, 44 - cx], gaps: [{ z: AXIS - cx, w: STREET.width, side: -1 }], lamps: 40, name: '芝公園', centre: 'yellow', planters: false, guard: false, seed: 3 }); });
+  avenueRails(k);
   kn.at(cx, 0, NORTH.z, Math.PI / 2, () => { north = road(kn, { len, walk: [3, 3], grade: () => RISE, zebra: [AXIS - cx], lamps: 24, name: '東京タワー前', seed: 5 }); });
   sideRoad(kn, WEST.x, 1); sideRoad(kn, EAST.x, -1);
   k.at(STREET.x, 0, (STREET.z0 + STREET.z1) / 2, 0, () => { street = road(k, { len: STREET.z1 - STREET.z0, width: STREET.width, walk: [STREET.walk, STREET.walk], guard: false, lamps: 0, centre: 'none', seed: 9 }); });
@@ -66,7 +77,7 @@ export function roads(k: StreetKit, kn: StreetKit, lite: boolean): Roads {
     avenue, north, street, lift,
     routes: [
       { pts: ring(1.6, 1.6, 2.25, 9), count: lite ? 14 : 24, speed: 9, kinds, stops: [{ at: c0.stopUp, group: g }, { at: c1.stopUp, group: g }, { at: n0.stopDown, group: g }] },
-      { pts: ring(-1.6, -1.6, -2.25, 5), count: lite ? 13 : 22, speed: 9, kinds, stops: [{ at: c0.stopDown, group: g }, { at: c1.stopDown, group: g }, { at: n0.stopUp, group: g }] },
+      { pts: ring(-1.6, -1.6, -2.25, 5).reverse(), count: lite ? 13 : 22, speed: 9, kinds, stops: [{ at: c0.stopDown, group: g }, { at: c1.stopDown, group: g }, { at: n0.stopUp, group: g }] },
     ],
   };
 }
@@ -103,31 +114,38 @@ const stairPicture = (k: StreetKit, w: number, h: number, y: number, z: number) 
   c.strokeStyle = '#d8dde0'; c.lineWidth = 7; for (const [a, b] of [[W * 0.03, x0 + 4], [W * 0.97, x1 - 4]]) { c.beginPath(); c.moveTo(a, H * 0.72); c.lineTo(b, vy - H * 0.09); c.stroke(); }
 } }, w, h, 0, y, z);
 
+const STOCK: readonly string[] = ['izakaya', 'ramen', 'cafe', 'florist', 'books', 'bakery', 'pharmacy', 'shutter', 'garage'];
+/** Nhà phố với tiệm riêng ở tầng trệt: nghề có sẵn trong bộ phố, hoặc một trong các tiệm của tower-shops. */
+function house(k: StreetKit, o: Parameters<typeof zakkyo>[1] & { w: number; d: number; seed: number }, shop: ShopKind | Trade, name: string) {
+  if (STOCK.includes(shop)) { zakkyo(k, { ...o, shop: shop as ShopKind, name }); return; }
+  zakkyo(k, { ...o, shop: 'garage' }); k.at(0, 0, o.d / 2, 0, () => boutique(k, shop as Trade, name, o.w - 0.25, o.seed));
+}
 /** Phố nhỏ trước ga: tháp đứng ngay cuối phố, giữa hai dãy biển hiệu. */
 export function sideStreet(k: StreetKit) {
   const W = STREET.x - STREET_HALF - 0.04, E = STREET.x + STREET_HALF + 0.04;
-  type Shop = [z: number, w: number, floors: number, shop: ShopKind, seed: number, front: 'window' | 'balcony' | 'glass', signs: string[], name?: string];
+  type Shop = [z: number, w: number, floors: number, shop: ShopKind | Trade, name: string, seed: number, front: 'window' | 'balcony' | 'glass', signs: string[]];
   const west: Shop[] = [
-    [214.4, 7.8, 5, 'izakaya', 11, 'window', ['居酒屋', '焼き鳥', 'カラオケ', '写真館'], '居酒屋 とうきょう'],
-    [206.2, 7.8, 6, 'ramen', 12, 'window', ['ラーメン', '英会話', '美容室', '歯医者']],
-    [198.2, 7.6, 5, 'cafe', 13, 'glass', ['喫茶店', 'カレー', '本']],
-    [190.2, 7.8, 5, 'florist', 14, 'balcony', ['花', '茶']],
-    [182.3, 7.4, 4, 'bakery', 15, 'window', ['パン', '薬']],
-    [173.2, 9.8, 3, 'cafe', 16, 'window', ['カフェ', 'すし'], 'カフェ しば'],
+    [214.4, 7.8, 5, 'izakaya', '居酒屋 とうきょう', 11, 'window', ['居酒屋', '焼き鳥', 'カラオケ', '写真館']],
+    [206.2, 7.8, 6, 'ramen', 'ラーメン しば', 12, 'window', ['ラーメン', '英会話', '美容室', '歯医者']],
+    [198.2, 7.6, 5, 'kissa', '喫茶 ポプラ', 13, 'glass', ['喫茶店', 'カレー', '本']],
+    [190.2, 7.8, 5, 'florist', '花屋 はなみ', 14, 'balcony', ['花', '茶']],
+    [182.3, 7.4, 4, 'tofu', 'とうふ しばや', 15, 'glass', ['とうふ', '薬']],
+    [173.2, 9.8, 3, 'sento', 'しばの湯', 16, 'glass', ['ゆ', 'すし']],
   ];
   const east: Shop[] = [
-    [231.6, 7.4, 4, 'izakaya', 21, 'window', ['おでん', '酒', 'そば'], 'おでん 赤とんぼ'],
-    [223.6, 7.8, 6, 'books', 22, 'glass', ['本', '不動産', '英会話', 'ホテル']],
-    [215.4, 7.8, 5, 'cafe', 23, 'window', ['カフェ', 'うどん', '美容室']],
-    [207.4, 7.4, 6, 'izakaya', 24, 'window', ['やきとり', '居酒屋', '中華料理', 'カラオケ'], 'やきとり 一番'],
-    [199.4, 7.8, 5, 'florist', 25, 'balcony', ['花', '写真館']],
-    [191.4, 7.4, 4, 'ramen', 26, 'window', ['ラーメン', 'すし']],
-    [183.4, 7.8, 4, 'bakery', 27, 'window', ['パン', '茶', '本']],
-    [173.8, 10.2, 3, 'izakaya', 28, 'window', ['お好み焼き', '酒'], 'お好み焼き しば'],
+    [231.6, 7.4, 4, 'izakaya', 'おでん 赤とんぼ', 21, 'window', ['おでん', '酒', 'そば']],
+    [223.6, 7.8, 6, 'books', '本屋 つばめ', 22, 'glass', ['本', '不動産', '英会話', 'ホテル']],
+    [215.4, 7.8, 5, 'tea', 'お茶 みどり園', 23, 'glass', ['お茶', 'うどん', '美容室']],
+    [207.4, 7.4, 6, 'izakaya', 'やきとり 一番', 24, 'glass', ['やきとり', '居酒屋', '中華料理', 'カラオケ']],
+    [199.4, 7.8, 5, 'taiyaki', 'たい焼き ふく', 25, 'balcony', ['たい焼き', '写真館']],
+    [191.4, 7.4, 4, 'paper', '文房具 えんぴつ堂', 26, 'glass', ['文房具', 'すし']],
+    [183.4, 7.8, 4, 'bakery', 'パン屋 むぎ', 27, 'balcony', ['パン', '茶', '本']],
+    [173.8, 10.2, 3, 'izakaya', 'お好み焼き しば', 28, 'glass', ['お好み焼き', '酒']],
   ];
-  const put = (list: Shop[], x: number, ry: number, side: -1 | 1) => { for (const [z, w, floors, shop, seed, front, signs, name] of list) k.at(x, KERB, z, ry, () => zakkyo(k, { w, d: 10, floors, shop, seed, front, signs, name, side })); };
+  const put = (list: Shop[], x: number, ry: number, side: -1 | 1) => { for (const [z, w, floors, shop, name, seed, front, signs] of list) k.at(x, KERB, z, ry, () => house(k, { w, d: 10, floors, seed, front, signs, side }, shop, name)); };
   put(west, W - 5, Math.PI / 2, 1); put(east, E + 5, -Math.PI / 2, -1);
-  k.at(W - 4.2, KERB - 0.12, 224, Math.PI / 2, () => konbini(k)); k.box('#a9a59b', 1.2, 0.3, 11.4, W + 0.1, -0.12, 224);
+  k.block(1.35, 7.4, W + 0.62, 190.2, 1); // xô hoa bày lấn ra vỉa hè: đi vòng chứ không xuyên qua
+  k.at(W - 4.2, KERB - 0.12, 224, Math.PI / 2, () => konbiniShop(k)); k.box('#a9a59b', 1.2, 0.3, 11.4, W + 0.1, -0.12, 224);
   k.at(W - 14.5, 0, 226, Math.PI / 2, () => zakkyo(k, { w: 13, d: 10, floors: 8, seed: 31, front: 'balcony', signs: [], shop: 'shutter' }));
   k.at(W - 5, KERB, 234.6, Math.PI / 2, () => zakkyo(k, { w: 8.4, d: 10, floors: 5, seed: 33, shop: 'shutter', front: 'window', signs: ['歯医者', '薬'], side: -1 }));
 
@@ -147,10 +165,10 @@ export function sideStreet(k: StreetKit) {
 
   cables(k, [[48.72, 233.4], [48.72, 213.6], [48.72, 193.8], [48.72, 178.6]], { y: () => KERB, h: 8.6 });
   for (const z of [229, 217.6, 202.4, 187]) k.at(55.35, KERB, z, 0, () => streetLamp(k, 'post', '#4c5358'));
-  k.at(W + 0.5, KERB, 230.6, Math.PI / 2, () => { vending(k, '#d8432c', 'つめた〜い'); k.block(1.2, 0.9, 0, 0, 2); });
-  k.at(W + 0.5, KERB, 229.3, Math.PI / 2, () => { vending(k, '#2f6fb5', 'あたたか〜い'); k.block(1.2, 0.9, 0, 0, 2); });
-  k.at(E - 0.5, KERB, 211.5, -Math.PI / 2, () => { vending(k, '#efe9dc', 'おちゃ'); k.block(1.2, 0.9, 0, 0, 2); });
-  k.at(48.5, KERB, 197.4, Math.PI / 2, () => menuBoard(k, '本日のケーキ')); k.at(55.5, KERB, 206, -Math.PI / 2, () => menuBoard(k, '本日のおすすめ', false));
+  k.at(W + 0.5, KERB, 230.6, Math.PI / 2, () => { vendingBox(k, '#d8432c', 'つめた〜い', 1); k.block(1.2, 0.9, 0, 0, 2); });
+  k.at(W + 0.5, KERB, 229.3, Math.PI / 2, () => { vendingBox(k, '#2f6fb5', 'あたたか〜い', 2); k.block(1.2, 0.9, 0, 0, 2); });
+  k.at(E - 0.5, KERB, 211.5, -Math.PI / 2, () => { vendingBox(k, '#5f8a4c', 'おちゃ', 3); k.block(1.2, 0.9, 0, 0, 2); });
+  k.at(55.5, KERB, 206, -Math.PI / 2, () => menuBoard(k, '本日のおすすめ', false));
   k.at(E - 0.5, KERB, 227.4, 0, () => crates(k, 3, 1)); for (const [x, z] of [[E - 0.45, 195.2], [W + 0.45, 186.2], [W + 0.45, 178.3], [E - 0.45, 179.2]]) k.at(x, KERB, z, 0, () => pot(k, 1.15, '#f3a3ba'));
   for (const [x, z, a] of [[47.2, 208.9, 1.1], [47.2, 208.2, 1.2], [56.8, 186.6, -1.25]] as const) k.at(x, KERB, z, a, () => bicycle(k));
   k.at(AXIS - STREET.width / 4, 0, 170.2, 0, () => stopMark(k, 2.3));
@@ -167,15 +185,31 @@ export function sideStreet(k: StreetKit) {
 /** Dãy nhà phía nam đại lộ, mặt tiền quay về cổng chùa và công viên. */
 export function avenueRow(k: StreetKit, part: 'west' | 'east') {
   const z = AVENUE.z + AVENUE_HALF + 0.06, at = (x: number, fn: () => void) => k.at(x, KERB, z, Math.PI, fn);
+  type Lot = [w: number, floors: number, shop: ShopKind | Trade, name: string, front: 'window' | 'balcony' | 'glass', signs: string[]];
+  /** Dãy nhà liền nhau, từ x nhỏ tới x lớn. */
+  const row = (x0: number, seed: number, lots: Lot[]) => { let x = x0; lots.forEach(([w, floors, shop, name, front, signs], i) => { at(x + w / 2, () => k.at(0, 0, -5, 0, () => house(k, { w: w - 0.12, d: 10, floors, seed: seed + i, front, signs, side: i % 2 ? 1 : -1 }, shop, name))); x += w; }); };
   if (part === 'west') {
-    at(20.6, () => streetWall(k, { len: 30, seed: 41, floors: [4, 7], mix: ['books', 'cafe', 'florist', 'pharmacy', 'ramen'], collide: true }));
+    row(5.6, 141, [[7.4, 5, 'wagashi', '和菓子 まつば', 'glass', ['和菓子', '茶道']], [7.2, 6, 'cafe', 'カフェ しろ', 'balcony', ['カフェ', '英会話']], [7.8, 4, 'pharmacy', 'くすり みなと', 'glass', ['薬', '本']], [7.6, 7, 'sembei', 'せんべい やまだ', 'window', ['せんべい', 'ホテル']]]);
     at(-3.4, () => k.at(0, 0, -6.6, 0, () => towerBlock(k, { w: 17, d: 13, floors: 10, seed: 8, wall: '#c9c4ba', name: '大門ビル' })));
     at(-21.8, () => k.at(0, 0, -7.4, 0, () => brickApartment(k, { w: 17, d: 10, floors: 6, seed: 4, name: '芝ハイツ' })));
-    at(-44.6, () => streetWall(k, { len: 27, seed: 43, floors: [4, 8], mix: ['izakaya', 'bakery', 'shutter', 'cafe'], collide: true }));
+    row(-58, 151, [[7.4, 6, 'shutter', '本日休業', 'balcony', []], [7.4, 5, 'bakery', 'ベーカリー ほし', 'glass', ['パン', '花']], [8, 4, 'izakaya', 'そば処 やぶ', 'window', ['そば', '酒']], [4.2, 5, 'garage', '', 'window', []]]);
   } else {
     at(77.6, () => k.at(0, 0, -6.6, 0, () => towerBlock(k, { w: 18, d: 13, floors: 12, seed: 9, wall: '#b9bfc4', name: '芝パークビル' })));
-    at(100.6, () => streetWall(k, { len: 27, seed: 45, floors: [4, 8], mix: ['cafe', 'pharmacy', 'ramen', 'florist'], collide: true }));
+    row(87.1, 161, [[7, 5, 'cafe', 'カフェ すみれ', 'glass', ['カフェ', '美容室']], [6.6, 7, 'ramen', '中華そば まる', 'window', ['中華そば', 'カラオケ']], [7, 4, 'florist', 'フラワー しば', 'balcony', ['花', '写真館']], [6.8, 6, 'books', '古本 ふみや', 'window', ['古本', '英会話']]]);
+    k.block(26, 1.2, 100, z - 0.75, 1); // xô hoa, chồng sách, bàn ghế bày trước tiệm
     at(120.4, () => k.at(0, 0, -7, 0, () => zakkyo(k, { w: 9, d: 12, floors: 9, seed: 47, shop: 'garage', front: 'glass', signs: ['ホテル', 'カフェ', '茶'] })));
+  }
+}
+/** Dãy nhà bên kia đường phía đông, mặt tiền nhìn ra bãi cỏ: chung cư có ban công, văn phòng, vài quán nhỏ sáng đèn. */
+export function parkSide(k: StreetKit, half: 'south' | 'north') {
+  const X = 130.6, at = (z: number, fn: () => void) => k.at(X, roadY(z) + 0.05, z, -Math.PI / 2, fn);
+  const office = (z: number, w: number, floors: number, seed: number, wall: string, name: string) => at(z, () => k.at(0, 0, -6.6, 0, () => towerBlock(k, { w, d: 13, floors, seed, wall, name })));
+  const flats = (z: number, floors: number, seed: number, brick: string, name: string) => at(z, () => k.at(0, 0, -6.3, 0, () => brickApartment(k, { w: 17, d: 10, floors, seed, brick, name })));
+  const shop = (z: number, w: number, floors: number, kind: ShopKind | Trade, name: string, seed: number, front: 'window' | 'balcony' | 'glass', signs: string[]) => at(z, () => k.at(0, 0, -5, 0, () => house(k, { w, d: 10, floors, seed, front, signs, side: seed % 2 ? 1 : -1, collide: false }, kind, name)));
+  if (half === 'south') {
+    office(146.5, 17, 9, 12, '#c4bbad', '東ビル'); flats(128, 6, 13, '#a4654d', 'みどり荘'); shop(114.8, 8, 5, 'cafe', 'カフェ こもれび', 171, 'balcony', ['カフェ']); shop(106.4, 8, 4, 'wagashi', '甘味 さくら', 172, 'glass', ['甘味']); office(91.6, 19, 7, 14, '#cfc6b6', 'パークサイド'); flats(72.4, 7, 15, '#8f6a58', '芝テラス'); shop(59.4, 7.8, 6, 'bakery', 'パン こむぎ', 173, 'window', ['パン']);
+  } else {
+    office(43, 18, 10, 16, '#b7bdc2', '公園前ビル'); flats(22.4, 5, 17, '#b07a5a', 'サニーハイツ'); shop(9.4, 8, 5, 'izakaya', '酒処 つきみ', 174, 'glass', ['酒']); shop(1, 7.8, 6, 'paper', '画材 にじ', 175, 'balcony', ['画材']); office(-14.4, 18, 8, 18, '#c9bda9', '高台ビル'); flats(-34.6, 6, 19, '#9c5f4a', 'タワーハイム'); office(-55, 17, 9, 20, '#bfc4c2', '坂上ビル');
   }
 }
 

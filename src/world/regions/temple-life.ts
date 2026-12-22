@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { noise2, rng } from '../../core/math';
 import { DETAIL_LAYER } from '../../render/quality';
+import type { Crowd } from '../crowd';
 import { canvasTexture, shared } from '../kit';
 
 /** Vài đàn chim lượn quanh núi, vỗ cánh hoàn toàn trên GPU. */
@@ -58,4 +59,45 @@ export function sandoMesh(height: (x: number, z: number) => number): THREE.Mesh<
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }));
   m.receiveShadow = true;
   return m;
+}
+
+// ——— Khách tham quan ———
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+/** Đám đông của chùa, có vài em nhỏ. `kids`: thứ tự của các em trong `crowd.people`. */
+export class Visitors {
+  private m = new THREE.Matrix4();
+  private small = new THREE.Vector3(0.68, 0.68, 0.68);
+  constructor(readonly crowd: Crowd, private kids: number[] = []) {}
+  private mesh(set: 0 | 1) { return this.crowd.group.children.find((c) => c.name === (set ? 'crowd-yukata' : 'crowd-casual')) as THREE.InstancedMesh | undefined; }
+  update(dt: number, player: THREE.Vector3, eye: THREE.Vector3) {
+    this.crowd.update(dt, player);
+    // Vật liệu của đám đông tự tan dần khi sát ống kính; phần còn lấm tấm cuối cùng thì ẩn hẳn
+    for (const p of this.crowd.people) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 1.9) this.mesh(p.set)?.setMatrixAt(p.slot, HIDDEN);
+    for (const i of this.kids) {
+      const p = this.crowd.people[i], mesh = p && this.mesh(p.set);
+      if (mesh) { mesh.getMatrixAt(p.slot, this.m); mesh.setMatrixAt(p.slot, this.m.scale(this.small)); }
+    }
+  }
+}
+
+/** Một làn gió cuốn cánh hoa bay ngang trước đài ngắm. */
+export class Gust {
+  readonly mesh: THREE.Mesh;
+  readonly amount = { value: 0.25 };
+  constructor(count: number, box: THREE.Box3) {
+    const base = new THREE.PlaneGeometry(0.1, 0.13), g = new THREE.InstancedBufferGeometry(), r = rng(404), seed = new Float32Array(count * 4), size = box.getSize(new THREE.Vector3());
+    for (let i = 0; i < seed.length; i++) seed[i] = r();
+    g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 4)); g.instanceCount = count;
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, uniforms: { uTime: shared.time, uGlow: shared.glow, uAmount: this.amount, uMin: { value: box.min }, uSize: { value: size } },
+      vertexShader: `attribute vec4 aSeed; uniform float uTime,uAmount; uniform vec3 uMin,uSize; varying vec2 vQ; varying float vS;
+        void main(){ vQ=position.xy/vec2(.05,.065); float t=fract(aSeed.x+uTime*(.045+.035*aSeed.w));
+          vec3 c=uMin+uSize*vec3(t,aSeed.y,aSeed.z); c.y+=sin(t*6.28+aSeed.z*9.)*1.6-t*2.5; c.z+=sin(t*9.+aSeed.y*7.)*1.3;
+          float a=uTime*(1.6+aSeed.w*2.)+aSeed.x*30., b=a*.7; vec3 p=position*step(aSeed.w,uAmount)*smoothstep(0.,.08,t)*smoothstep(1.,.92,t);
+          p.yz=mat2(cos(a),-sin(a),sin(a),cos(a))*p.yz; p.xy=mat2(cos(b),-sin(b),sin(b),cos(b))*p.xy; vS=.86+.14*sin(a);
+          vec3 w=c+p; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); if(distance(cameraPosition,c)<1.4) gl_Position=vec4(2.,2.,2.,1.); }`,
+      fragmentShader: 'varying vec2 vQ; varying float vS; uniform float uGlow; void main(){ if(length(vec2(vQ.x*(1.25+.25*vQ.y),vQ.y))+.25*smoothstep(.45,1.,vQ.y)*smoothstep(.35,.0,abs(vQ.x))>.96) discard; gl_FragColor=vec4(vec3(1.,.76,.83)*vS*(1.-uGlow*.45),1.);\n#include <colorspace_fragment>\n}',
+    }));
+    this.mesh.frustumCulled = false; this.mesh.layers.set(DETAIL_LAYER);
+  }
 }

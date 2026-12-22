@@ -30,7 +30,7 @@ export interface SaveData {
   /** Vùng đang ở và các vùng đã tới. */
   region: RegionId;
   visited: RegionId[];
-  /** Các điểm ngắm cảnh đã mở. */
+  /** Các điểm ngắm cảnh đã mở, dạng "vùng:mã". */
   views: string[];
   settings: { romaji: boolean; furigana: boolean; voice: boolean; music: boolean; graphics: Graphics };
 }
@@ -74,11 +74,14 @@ export function store(d: SaveData) {
   try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* chế độ riêng tư: bỏ qua */ }
 }
 
-/** Bưu ảnh đã chụp: mã điểm ngắm → ảnh JPEG nhỏ. Lưu riêng để không làm nặng tiến trình. */
-export function loadAlbum(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(ALBUM) ?? '{}') as Record<string, string>; } catch { return {}; }
+/** Bưu ảnh: ảnh JPEG nhỏ kèm tên cảnh và tên vùng. */
+export interface Postcard { src: string; vi: string; place: string }
+/** Mã "vùng:điểm ngắm" → bưu ảnh. Lưu riêng để không làm nặng tiến trình. */
+export type Album = Record<string, Postcard>;
+export function loadAlbum(): Album {
+  try { return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(ALBUM) ?? '{}') as Album).filter(([, p]) => p?.src)); } catch { return {}; }
 }
-export function storeAlbum(a: Record<string, string>) {
+export function storeAlbum(a: Album) {
   try { localStorage.setItem(ALBUM, JSON.stringify(a)); } catch { /* hết chỗ: ảnh vẫn xem được trong phiên này */ }
 }
 

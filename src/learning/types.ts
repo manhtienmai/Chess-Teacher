@@ -56,5 +56,5 @@ export interface RegionContent {
   /** Chạy sau khi người chơi đóng thẻ của một từ. Trả về lời nhắn nếu có. */
   afterInspect?: (word: Word, t: Flags) => string | null;
   /** Ghi đè nhiệm vụ đang hiển thị. */
-  goal?: (t: Flags & { hasStamp(id: StampId): boolean }) => { text: string; npc?: string } | null;
+  goal?: (t: Flags & { hasStamp(id: StampId): boolean }) => { text: string; npc?: string; /** Mã một điểm tương tác bất kỳ của vùng (từ, thang máy, thuyền, điểm ngắm). */ spot?: string } | null;
 }

@@ -3,13 +3,16 @@ import { noise2, rng } from '../../core/math';
 import { Water } from '../../render/water';
 import { StreetKit, akachochin, planter, streetLamp } from '../city';
 import type { Stander } from '../crowd';
-import { FONT, Kit } from '../kit';
+import { FONT, Kit, shared } from '../kit';
 import { Flora, inRect, type TreeSpot } from '../nature';
 import * as P from '../props';
 import type { Sky } from '../sky';
 import * as T from '../temple-kit';
-import { AXIS, POND, RISE, STEPS, TOWER_AT, height, inCourt, inPit, onRoad, pathDist, pondDist } from './tower-layout';
-import { bench } from './tower-temple';
+import { DUSK_GRASS, type Glow } from './tower-ground';
+import { AXIS, POND, RISE, STEPS, TOWER_AT, height, inCourt, inPit, onRoad, pathDist, pondDist, streamDist } from './tower-layout';
+import type { Cloth } from './tower-life';
+import { bench, boulder } from './tower-props';
+import { greenery, hedges, shrubs, type GreenSpot, type HedgeRun } from './tower-trees';
 
 const EASTW = -Math.PI / 2, WESTW = Math.PI / 2;
 
@@ -17,17 +20,18 @@ const EASTW = -Math.PI / 2, WESTW = Math.PI / 2;
 const row = (x: number, z0: number, z1: number, step: number, s: number, seed: number): TreeSpot[] => { const r = rng(seed), out: TreeSpot[] = []; for (let z = z0; z > z1; z -= step) out.push({ x: x + (r() - 0.5) * 0.9, z: z + (r() - 0.5) * 1.4, s: s * (0.92 + r() * 0.18) }); return out; };
 /** Anh đào: hầm hoa dọc bãi cỏ, sân chùa, lối Địa Tạng, quanh ao, triền dốc và quảng trường. */
 export const SAKURA: TreeSpot[] = [
-  ...row(35.9, 142, 24, 8.2, 1.2, 1), ...row(43.4, 124, 34, 8.4, 1.12, 2),
+  // Hai hàng của hầm hoa: tán chụm phía trên lối đi nhưng chừa một khe trời để thấy trọn ngọn tháp
+  ...row(35.2, 142, 52, 8.2, 0.98, 1), ...row(46, 121, 56, 8.6, 1.04, 2),
   // Phía đông bãi cỏ
   { x: 57.8, z: 133.2, s: 1.15 }, { x: 68, z: 126, s: 1.35 }, { x: 72.5, z: 114, s: 1.2 }, { x: 70, z: 88, s: 1.4 }, { x: 76, z: 76, s: 1.25 }, { x: 69.5, z: 58, s: 1.3 }, { x: 74, z: 40, s: 1.35 }, { x: 68, z: 24, s: 1.15 }, { x: 95, z: 124, s: 1.3 }, { x: 97, z: 100, s: 1.25 }, { x: 95, z: 76, s: 1.35 }, { x: 98, z: 54, s: 1.2 }, { x: 93, z: 30, s: 1.3 }, { x: 80, z: 141, s: 1.1 },
   // Sân chùa
-  { x: -22, z: 129, s: 1.25 }, { x: -33, z: 98, s: 1.2 }, { x: 28.6, z: 104, s: 1.15 }, { x: 28.6, z: 133, s: 1.2 }, { x: -36.5, z: 129, s: 1.2 }, { x: 6.6, z: 123.6, s: 1.2 },
+  { x: -22, z: 129, s: 1.25 }, { x: -33, z: 98, s: 1.2 }, { x: 28.6, z: 104, s: 1.15 }, { x: 28.6, z: 133, s: 1.2 }, { x: -36.5, z: 129, s: 1.2 }, { x: -8.4, z: 122.6, s: 1.25 },
   // Lối Địa Tạng
   { x: -42.6, z: 48, s: 1.15 }, { x: -42.9, z: 33, s: 1.2 }, { x: -42.9, z: 24, s: 1.1 }, { x: -42.8, z: 14.5, s: 1.2 }, { x: -42.4, z: 4, s: 1.15 }, { x: -29.4, z: 41, s: 1.1 }, { x: -27.6, z: 2, s: 1.15 }, { x: -41, z: -8, s: 1.2 },
   // Khu vườn sau chính điện và quanh ao
-  { x: -12, z: 1, s: 1.25 }, { x: 3, z: -6, s: 1.3 }, { x: -20, z: -22, s: 1.2 }, { x: 4, z: -26, s: 1.25 }, { x: 24.5, z: 16, s: 1.15 }, { x: 12, z: 18, s: 1.05 }, { x: 66.5, z: 6, s: 1.2 }, { x: 72.5, z: -22, s: 1.25 }, { x: 27, z: -44, s: 1.1 }, { x: 10, z: -47, s: 1.15 }, { x: -8, z: -46, s: 1.2 }, { x: 66, z: -47, s: 1.1 }, { x: 80, z: -45, s: 1.2 }, { x: 94, z: -42, s: 1.25 }, { x: 88, z: 4, s: 1.3 }, { x: 95, z: -18, s: 1.25 }, { x: -28, z: -46, s: 1.15 }, { x: -39, z: -38, s: 1.2 }, { x: -40.5, z: -53, s: 1.15 },
+  { x: -12, z: 1, s: 1.25 }, { x: 3, z: -6, s: 1.3 }, { x: -20, z: -22, s: 1.2 }, { x: 4, z: -26, s: 1.25 }, { x: 24.5, z: 16, s: 1.15 }, { x: 34.4, z: 14.2, s: 1.05 }, { x: 12, z: 18, s: 1.05 }, { x: 66.5, z: 6, s: 1.2 }, { x: 72.5, z: -22, s: 1.25 }, { x: 27, z: -44, s: 1.1 }, { x: 10, z: -47, s: 1.15 }, { x: -8, z: -46, s: 1.2 }, { x: 66, z: -47, s: 1.1 }, { x: 80, z: -45, s: 1.2 }, { x: 94, z: -42, s: 1.25 }, { x: 88, z: 4, s: 1.3 }, { x: 95, z: -18, s: 1.25 }, { x: -28, z: -46, s: 1.15 }, { x: -39, z: -38, s: 1.2 }, { x: -40.5, z: -53, s: 1.15 },
   // Quảng trường và quanh chân tháp
-  { x: -12, z: -82, s: 1.25 }, { x: -14, z: -98, s: 1.3 }, { x: 107, z: -84, s: 1.2 }, { x: 108, z: -101, s: 1.25 }, { x: 106.5, z: -118, s: 1.3 }, { x: -11, z: -120, s: 1.3 }, { x: 17, z: -133, s: 1.2 }, { x: 88, z: -134, s: 1.2 },
+  { x: -11.6, z: -83, s: 1.2 }, { x: 107, z: -84, s: 1.2 }, { x: 108, z: -101, s: 1.25 }, { x: 106.5, z: -118, s: 1.3 }, { x: -11.4, z: -119, s: 1.25 }, { x: 17, z: -133, s: 1.2 }, { x: 88, z: -134, s: 1.2 },
 ];
 /** Anh đào rủ: một cây ở sân chùa đón khách, một cây nghiêng xuống mặt ao. */
 export const WEEPING: TreeSpot[] = [{ x: -15.5, z: 111, s: 1.3 }, { x: 22.5, z: 2.5, s: 1.05 }];
@@ -43,42 +47,68 @@ function litBlossom(m: THREE.MeshLambertMaterial) {
   };
 }
 
-export function planting(scene: THREE.Scene, glow: { value: number }, blocked: (x: number, z: number, pad: number) => boolean, lite: boolean): { posts: { x: number; z: number; r: number }[]; tufts: THREE.Group } {
-  const posts: { x: number; z: number; r: number }[] = [], f = new Flora(height), tufts = new Flora(height), r = rng(77);
-  for (const m of [f.leafMaterial(1), f.leafMaterial(1.7)]) { litBlossom(m); const b = m.onBeforeCompile; m.onBeforeCompile = (s, q) => { s.uniforms.uGlow = glow; b(s, q); }; }
+/** Cây phong trong khe Momiji: xanh non mùa xuân, điểm vài cây lá đỏ. */
+const MAPLES: (TreeSpot & { red?: boolean })[] = [
+  { x: -18.4, z: -104.6, s: 1.15 }, { x: -30.4, z: -103.6, s: 1.2, red: true }, { x: -20.2, z: -91, s: 1.2 }, { x: -31.2, z: -88.4, s: 1.05 }, { x: -15.4, z: -110.6, s: 1.25, red: true }, { x: -29.4, z: -117.6, s: 1.15 }, { x: -19.6, z: -122.4, s: 1.3 }, { x: -24, z: -83.6, s: 1.1, red: true }, { x: -39.6, z: -101.2, s: 1.25 }, { x: -40.4, z: -88, s: 1.1 }, { x: -34.8, z: -80.6, s: 1.05 }, { x: -36.4, z: -119.6, s: 1.3 },
+];
+/** Đèn dạo trong công viên. */
+const LAMPS: [number, number][] = [[46.4, 144.5], [64, 143.6], [84.5, 126], [84.9, 104], [89.2, 82], [84.8, 58], [83.2, 36], [79.2, 14], [75, -8], [73, -27], [29.4, 21], [17.6, -10], [30.6, -38.4], [45, -42.4], [59, -42.2], [-9, 7.4], [12, -36.6], [-24.5, -27], [-32.6, -4], [-20, 14.4], [36.8, 32], [-14.6, -95.2], [-39.2, -84.6]];
+const STRINGS = [37.6, 41.7] as const;
+/** Mọi nguồn sáng hắt xuống cỏ và lối đi, vẽ vào bản đồ sáng của mặt đất. */
+export const GLOWS: Glow[] = [
+  ...LAMPS.map(([x, z]) => ({ x, z, r: 6.4 })), ...STRINGS.flatMap((x) => Array.from({ length: 34 }, (_, i) => ({ x, z: 136 - i * 2.8, r: 3.2, power: 0.3 }))),
+  { x: 42.9, z: 13.9, r: 2.8, power: 0.7 }, { x: 47.7, z: 14.2, r: 2.8, power: 0.7 }, { x: 43.6, z: 10.2, r: 2.8, power: 0.7 }, { x: 32.4, z: -1.4, r: 4, power: 0.8 }, { x: 65, z: -27.5, r: 4, power: 0.8 }, { x: 49.1, z: -44.2, r: 3.4, power: 0.7 }, { x: 54.9, z: -44.2, r: 3.4, power: 0.7 }, { x: -21.2, z: -100.6, r: 4, power: 0.8 }, { x: -32, z: -112.4, r: 4, power: 0.8 }, { x: -29.6, z: -95.2, r: 3.6, power: 0.7 },
+];
+
+/** Cho búi cỏ, hoa dại đổi sắc lúc chạng vạng và sáng lên trong vũng đèn giống mặt đất. */
+function duskGrass(m: THREE.Material, sky: Sky) {
+  const base = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => `${key()}:co`;
+  m.onBeforeCompile = (s, r) => { base(s, r); s.uniforms.uGlow = shared.glow; s.uniforms.uNightK = sky.colors.night; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlow,uNightK;').replace('#include <color_fragment>', `#include <color_fragment>\n{ ${DUSK_GRASS} }`); };
+}
+
+export function planting(scene: THREE.Scene, sky: Sky, blocked: (x: number, z: number, pad: number) => boolean, lite: boolean): { posts: { x: number; z: number; r: number }[]; tufts: THREE.Group } {
+  const posts: { x: number; z: number; r: number }[] = [], f = new Flora(height), tufts = new Flora(height), g = new Flora(height), r = rng(77);
+  for (const m of [f.leafMaterial(1), f.leafMaterial(1.7)]) { litBlossom(m); const b = m.onBeforeCompile; m.onBeforeCompile = (s, q) => { s.uniforms.uGlow = shared.glow; b(s, q); }; }
   // Cây đứng xa mọi lối đi dùng bản ít lá
-  const trees = lite ? SAKURA.filter((_, i) => i % 5 !== 4) : SAKURA, remote = (t: TreeSpot) => t.z < 62 && t.z > -60 && pathDist(t.x, t.z) > 9 || t.x < -8 || t.x > 104;
+  const remote = (t: TreeSpot) => t.z < 62 && t.z > -60 && pathDist(t.x, t.z) > (lite ? 5 : 9) || (t.x < -8 && t.z > -74) || t.x > 104;
+  const trees = lite ? SAKURA.filter((_, i) => i % 5 !== 4) : SAKURA;
   f.sakura(trees.filter((t) => !remote(t))); f.sakura(trees.filter(remote), { far: true }); f.weeping(WEEPING);
-  for (const t of [...SAKURA, ...WEEPING]) posts.push({ x: t.x, z: t.z, r: 0.42 * t.s });
-  const g = new Flora(height);
-  const pines: TreeSpot[] = [{ x: 27, z: 141.5, s: 1.35 }, { x: -29, z: 141, s: 1.4 }, { x: 25.6, z: -17, s: 1.05 }, { x: 60, z: -30.5, s: 1.1 }, { x: 70.6, z: -8, s: 1.0 }, { x: -24.5, z: 73, s: 1.15 }, { x: 27, z: 74, s: 1.15 }];
-  g.pine(pines); for (const t of pines) posts.push({ x: t.x, z: t.z, r: 0.35 * t.s });
-  const street: TreeSpot[] = [];
-  // Cây lá rộng khép kín rìa công viên, che chỗ giáp phố
-  const wood: TreeSpot[] = [], spot = (x: number, z: number, s: number, gap: number) => { if (onRoad(x, z, 1.2) || blocked(x, z, 1.3) || pathDist(x, z) < 1.8 || pondDist(x, z) < 1.25 || [...SAKURA, ...WEEPING, ...wood].some((t) => Math.hypot(t.x - x, t.z - z) < gap)) return; wood.push({ x, z, s }); };
-  for (let i = 0; i < 200; i++) spot(103 + r() * 6, 146 - r() * 200, 1.25 + r() * 0.6, 4.4);
+  for (const t of [...trees, ...WEEPING]) posts.push({ x: t.x, z: t.z, r: 0.42 * t.s });
+  const pines: TreeSpot[] = [{ x: 27, z: 141.5, s: 1.35 }, { x: -29, z: 141, s: 1.4 }, { x: 25.6, z: -17, s: 1.05 }, { x: 60, z: -30.5, s: 1.1 }, { x: 70.6, z: -8, s: 1.0 }, { x: -24.5, z: 73, s: 1.15 }, { x: 27, z: 74, s: 1.15 }, { x: -38.6, z: -113, s: 1.1 }];
+  // Long não và bạch quả khép kín rìa công viên, che chỗ giáp phố
+  const green: GreenSpot[] = [...MAPLES.map((t): GreenSpot => ({ ...t, kind: 'maple', tint: t.red ? '#c4452f' : undefined })), ...pines.map((t): GreenSpot => ({ ...t, kind: 'pine' }))], taken: TreeSpot[] = [...SAKURA, ...WEEPING, ...pines, ...MAPLES], street: TreeSpot[] = [];
+  const plant = (x: number, z: number, s: number, edge = 0.3) => { const t: GreenSpot = { x, z, s: r() < edge ? s * 0.95 : s * 0.8, kind: r() < edge ? 'ginkgo' : 'camphor' }; t.far = lite || t.z < -128 || t.x < -44 || t.x > 110 || t.x < 100 && remote(t); green.push(t); taken.push(t); };
+  const spot = (x: number, z: number, s: number, gap: number, edge = 0.3) => { if (onRoad(x, z, 1.2) || pathDist(x, z) < 2 || pondDist(x, z) < 1.25 || streamDist(x, z) < 5 || taken.some((t) => Math.abs(t.x - x) < gap && Math.hypot(t.x - x, t.z - z) < gap) || blocked(x, z, 1.3)) return; plant(x, z, s, edge); };
+  for (let i = 0; i < 200; i++) spot(103 + r() * 6, 146 - r() * 200, 1.25 + r() * 0.6, 4.9, 0.25);
   // Chừa đường nhìn từ hàng Địa Tạng tới tháp
   const sight = (x: number, z: number) => { const dx = AXIS + 36, dz = TOWER_AT.z - 36, l = Math.hypot(dx, dz); return Math.abs((x + 36) * dz - (z - 36) * dx) / l < 13 + (36 - z) * 0.08; };
-  for (let i = 0; i < 240; i++) { const x = -24 + r() * 52, z = 26 - r() * 72; if (!sight(x, z)) spot(x, z, 1.2 + r() * 0.6, 7.5); }
-  for (let i = 0; i < 190; i++) { const x = -44 + r() * 154, z = -138 - r() * 84; if (Math.hypot(x - TOWER_AT.x, z - TOWER_AT.z) > 72 || z < -205) spot(x, z, 1.4 + r() * 0.8, 6); }
-  for (let i = 0; i < 90; i++) spot(-43 + r() * 24, -78 - r() * 130, 1.4 + r() * 0.7, 6);
-  for (let i = 0; i < 40; i++) spot(-43.4 + r() * 2, 140 - r() * 80, 1.2 + r() * 0.5, 5);
-  // Hàng cây bên kia hai con đường hông, khép tầm nhìn cuối đại lộ
-  for (const [x, z0, z1, step] of [[-61.8, 176, -66, 9.4], [127.6, 178, -66, 10.6]] as const) for (let z = z0, i = 0; z > z1; z -= step, i++) (i % 3 === 1 ? street : wood).push({ x: x + (r() - 0.5), z: z + (r() - 0.5) * 2, s: 1.2 + r() * 0.35 });
+  for (let i = 0; i < 240; i++) { const x = -24 + r() * 52, z = 26 - r() * 72; if (!sight(x, z)) spot(x, z, 1.2 + r() * 0.6, 7.5, 0.15); }
+  for (let i = 0; i < 190; i++) { const x = -44 + r() * 154, z = -138 - r() * 84; if (Math.hypot(x - TOWER_AT.x, z - TOWER_AT.z) > 72 || z < -205) spot(x, z, 1.4 + r() * 0.8, 6, 0.2); }
+  for (let i = 0; i < 60; i++) spot(-43.5 + r() * 34, -78 - r() * 130, 1.4 + r() * 0.7, 6.5, 0.15);
+  for (let i = 0; i < 70; i++) spot(-58 + r() * 11.5, -77 - r() * 57, 1.35 + r() * 0.5, 4.8, 0.25);
+  for (let i = 0; i < 60; i++) spot(113.5 + r() * 24, -79 - r() * 54, 1.35 + r() * 0.5, 5.2, 0.2);
+  for (let i = 0; i < 40; i++) spot(-43.4 + r() * 2, 140 - r() * 80, 1.2 + r() * 0.5, 5, 0);
+  // Hàng cây bên kia hai con đường hông: phía tây khép kín, phía đông để hở vài chỗ cho thấy phố
+  for (let z = 176, i = 0; z > -66; z -= 9.4, i++) if (i % 3 === 1) street.push({ x: -61.8, z, s: 1.3 }); else plant(-61.8, z, 1.4, 0.6);
+  for (let z = 176, i = 0; z > -66; z -= 9.8, i++) if (i % 7 !== 4) { if (i % 2) street.push({ x: 127.2, z, s: 1.15 + r() * 0.2 }); else plant(127.2, z, 1.35, 1); }
   f.sakura(street, { far: true });
-  g.broadleaf(wood, { tints: ['#8fbf62', '#79ad58', '#a6c96c', '#6a9f58', '#b4cf78'] }); for (const t of wood) posts.push({ x: t.x, z: t.z, r: 0.35 });
-  // Bụi đỗ quyên trên triền dốc, dưới gốc cây và quanh ao
+  greenery(g, green, sky); for (const t of green) posts.push({ x: t.x, z: t.z, r: t.kind === 'maple' ? 0.24 * t.s : 0.36 * t.s });
+  // Bụi đỗ quyên trên triền dốc, dưới gốc cây, quanh ao và bờ suối
   const bush: TreeSpot[] = [];
-  for (let i = 0; i < 1500 && bush.length < (lite ? 90 : 190); i++) {
-    const bank = i % 3 === 0, x = bank ? -34 + r() * 140 : -42 + r() * 150, z = bank ? -46 - r() * 8 : 146 - r() * 190;
-    const d = pathDist(x, z), p = pondDist(x, z); if (onRoad(x, z, 0.8) || blocked(x, z, 1.35) || d < 0.7 || p < 1.12 || inPit(x, z, 1) || Math.abs(x - STEPS.x) < STEPS.w / 2 + 0.8 && z < -42) continue;
-    if (!bank && d > 2.2 && p > 1.35 && !(x > 100)) continue; if (inCourt(x, z) && x > -30) continue; if (x > 44 && x < 64 && z > 6 || Math.hypot(x - 42, z - 2) < 9) continue;
-    bush.push({ x, z, s: 0.85 + r() * 0.7, tint: bank && noise2(x * 0.12, 3) > 0.45 ? ['#ee7fa6', '#e8628f', '#f6a6c1'][i % 3] : undefined });
+  for (let i = 0; i < 1500 && bush.length < (lite ? 90 : 210); i++) {
+    const kind = i % 4, bank = kind === 0, glen = kind === 1 && i % 8 === 1, x = glen ? -44 + r() * 36 : bank ? -34 + r() * 140 : -42 + r() * 150, z = glen ? -77 - r() * 50 : bank ? -46 - r() * 8 : 146 - r() * 190;
+    const d = pathDist(x, z), p = pondDist(x, z), q = streamDist(x, z); if (onRoad(x, z, 0.8) || blocked(x, z, 1.35) || d < 0.7 || p < 1.12 || q < 3.2 || inPit(x, z, 1) || Math.abs(x - STEPS.x) < STEPS.w / 2 + 0.8 && z < -42 && z > -56) continue;
+    if (!bank && !glen && d > 2.2 && p > 1.35 && !(x > 100)) continue; if (inCourt(x, z) && x > -30) continue; if (x > 44 && x < 64 && z > 6 || Math.hypot(x - 42, z - 2) < 9 || Math.hypot(x - 39, z - 18) < 7) continue;
+    bush.push({ x, z, s: 0.85 + r() * 0.7, tint: (bank || glen) && noise2(x * 0.12, 3) > 0.45 ? ['#ee7fa6', '#e8628f', '#f6a6c1'][i % 3] : undefined });
   }
-  const before = g.group.children.length; g.bushes(bush); for (const m of g.group.children.slice(before)) m.castShadow = false;
-  const bare = (x: number, z: number) => inCourt(x, z) || x < -36.9 && z > 5 && z < 42 || x > 44.5 && x < 59.5 && z < -54 || pathDist(x, z) < 0.15 || pondDist(x, z) < 1.12 || onRoad(x, z, 0.1) || blocked(x, z, 0.1) || inPit(x, z, 0.6) || Math.abs(x - STEPS.x) < STEPS.w / 2 + 0.3 && z < STEPS.z0 && z > STEPS.z1;
-  tufts.meadow(lite ? 2000 : 4000, { x0: 34, x1: 109, z0: -61, z1: 150 }, bare, { flowers: 0.22 }); tufts.meadow(lite ? 600 : 1300, { x0: -44, x1: 34, z0: -61, z1: 62 }, bare, { flowers: 0.2 });
-  scene.add(f.group, g.group, tufts.group);
+  shrubs(g, bush, sky);
+  const bare = (x: number, z: number) => inCourt(x, z) || x < -36.9 && z > 5 && z < 42 || x > 44.5 && x < 59.5 && z < -54 && z > -62 || pathDist(x, z) < 0.15 || pondDist(x, z) < 1.12 || streamDist(x, z) < 2.6 || onRoad(x, z, 0.1) || blocked(x, z, 0.1) || inPit(x, z, 0.6) || Math.abs(x - STEPS.x) < STEPS.w / 2 + 0.3 && z < STEPS.z0 && z > STEPS.z1, q = lite ? 0.5 : 1;
+  tufts.meadow(4600 * q, { x0: 34, x1: 109, z0: -61, z1: 150 }, bare, { flowers: 0.3 }); tufts.meadow(1300 * q, { x0: -44, x1: 34, z0: -61, z1: 62 }, bare, { flowers: 0.24 }); tufts.meadow(900 * q, { x0: -44, x1: -8, z0: -128, z1: -76 }, bare, { flowers: 0.2 });
+  // Dải hoa thấp ven lối đi
+  tufts.meadow(1500 * q, { x0: -36, x1: 92, z0: -44, z1: 146 }, (x, z) => pathDist(x, z) > 1.5 || bare(x, z), { flowers: 0.95 });
+  tufts.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !m.userData.co) { m.userData.co = true; duskGrass(m, sky); } });
+  scene.add(f.group, g.group, tufts.group, hedges([{ from: [110, 150], to: [110, -60.8] }, { from: [-44.5, -35], to: [-44.5, -60.8] }], height, sky));
   return { posts, tufts: tufts.group };
 }
 
@@ -88,14 +118,18 @@ export function pond(sky: Sky): { near: Water; far: Water } {
   const s = new THREE.Shape(); const n = 72;
   for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2, R = 1.07 * (1 + 0.09 * Math.sin(a * 3 + 0.8) + 0.05 * Math.sin(a * 5 + 2)), x = Math.cos(a) * R * POND.rx, y = -Math.sin(a) * R * POND.rz; if (i) s.lineTo(x, y); else s.moveTo(x, y); }
   const make = (mirror: number) => { const w = new Water(new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2), sky.colors, { deep: '#2c6670', alpha: 0.62, ripple: 0.24, mirror, scale: 0.62, petals: 0.13, flow: [0.05, 0.02] }); w.position.set(POND.x, POND.level, POND.z); return w; };
-  const near = make(0.94), far = make(0); near.name = 'ao'; return { near, far };
+  const near = make(0.94), far = make(0); near.name = 'ao';
+  // Từ trên cao: không soi bóng thật, nhưng vẫn mang màu trời thay vì một đĩa xanh két
+  const u = far.material.uniforms; (u.uDeep.value as THREE.Color).set('#4a6470'); u.uMirror.value = 1.9; u.uRipple.value = 0.5;
+  return { near, far };
 }
 /** Đá xếp quanh bờ, đèn đá tuyết, hoa diên vĩ. */
 function pondEdge(k: Kit) {
-  const r = rng(91), n = 84, C = ['#8f8b80', '#a19c8f', '#7f7c73', '#97917f'];
+  const r = rng(91), n = 78;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + r() * 0.03, R = (1.07 + r() * 0.05) * (1 + 0.09 * Math.sin(a * 3 + 0.8) + 0.05 * Math.sin(a * 5 + 2)), x = POND.x + Math.cos(a) * R * POND.rx, z = POND.z + Math.sin(a) * R * POND.rz, s = 0.42 + r() * 0.5;
-    k.put(new THREE.DodecahedronGeometry(s, 0), C[i % 4], x, POND.level + 0.08 + r() * 0.12, z, r() * 3, r() * 3, r() * 3, 1.3, 0.62, 1);
+    if (Math.abs(x - 45) < 4 && z > -4) continue; // chừa chỗ cúi sát mặt nước ngắm bóng tháp
+    boulder(k, x, POND.level + 0.1 + r() * 0.12, z, s * 1.12, i, { flat: 0.62, moss: 0.55 });
   }
   for (let i = 0; i < 46; i++) { const a = 2.0 + r() * 1.5, R = 0.94 + r() * 0.1, x = POND.x + Math.cos(a + (i % 2 ? 2.6 : 0)) * R * POND.rx, z = POND.z + Math.sin(a + (i % 2 ? 2.6 : 0)) * R * POND.rz; for (let j = 0; j < 3; j++) k.put(new THREE.ConeGeometry(0.03, 0.8 + r() * 0.4, 3), '#5d8a4a', x + j * 0.09 - 0.1, POND.level + 0.4, z + (r() - 0.5) * 0.2, (r() - 0.5) * 0.4, 0, (r() - 0.5) * 0.4); if (i % 2) k.ball(['#7a5fc0', '#f3eefc', '#9a7fd6'][i % 3], 0.09, x, POND.level + 0.95, z, 1, 1.3, 1, 0); }
 }
@@ -124,35 +158,34 @@ function festival(k: StreetKit, x: number, z0: number, z1: number, seed: number)
   }
 }
 
+/** Đèn dạo; vũng sáng dưới chân do mặt đất tự vẽ (GLOWS) nên không bị cắt ngang khi đất gợn. */
+function lampPost(k: StreetKit, x: number, y: number, z: number, color: string) {
+  const pool = k.pool; k.pool = () => {}; k.at(x, y, z, 0, () => streetLamp(k, 'post', color)); k.pool = pool;
+}
+
 export function park(k: StreetKit): Stander[] {
   // Bia đá tên công viên ở lối vào
   k.at(50, 0, 148.6, 0.06, () => {
-    k.put(new THREE.DodecahedronGeometry(1.2, 0), '#8d897e', 0, 0.42, -0.5, 0.3, 0.4, 0.1, 1.6, 0.8, 0.45); k.box('#a39e92', 2.5, 0.86, 0.3, 0, 0.35, 0.42);
+    boulder(k, 0.35, 0.3, -0.5, 1.45, 5, { flat: 0.66, moss: 0.6 }); boulder(k, -1.35, 0.16, -0.35, 0.72, 8, { flat: 0.7, moss: 0.7 }); k.box('#a39e92', 2.5, 0.86, 0.3, 0, 0.35, 0.42);
     k.label({ key: 'shibakoen', res: 240, glow: 0.18, draw: (c, W, H) => { c.fillStyle = '#a39e92'; c.fillRect(0, 0, W, H); c.fillStyle = '#2f2c28'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `800 ${H * 0.56}px ${FONT.body}`; c.fillText('芝 公 園', W / 2, H * 0.4); c.font = `600 ${H * 0.17}px ${FONT.body}`; c.fillText('Shiba Park', W / 2, H * 0.83); } }, 2.3, 0.76, 0, 0.78, 0.585);
-    k.block(3.2, 1.2, 0, 0.1, 1.2);
+    k.block(4.2, 2.6, 0, -0.35, 1.4);
   });
-  festival(k, 37.6, 137.5, 39, 0); festival(k, 41.7, 137.5, 39, 2);
-  const lamp = (x: number, z: number) => k.at(x, height(x, z), z, 0, () => streetLamp(k, 'post', '#4b5450'));
-  for (const [x, z] of [[46.4, 144.5], [64, 143.6], [84.5, 126], [84.9, 104], [89.2, 82], [84.8, 58], [83.2, 36], [79.2, 14], [75, -8], [73, -27], [29.4, 21], [17.6, -10], [30.6, -38.4], [45, -42.4], [59, -42.2], [-9, 7.4], [12, -36.6], [-24.5, -27], [-32.6, -4], [-20, 14.4], [36.8, 32]]) lamp(x, z);
+  STRINGS.forEach((x, i) => festival(k, x, 137.5, 39, i * 2));
+  for (const [x, z] of LAMPS) lampPost(k, x, height(x, z), z, '#4b5450');
   const seat = (x: number, z: number, ry: number) => k.at(x, height(x, z), z, ry, () => bench(k));
-  seat(45.8, 112, EASTW + Math.PI); seat(45.8, 86, WESTW); seat(45.8, 62, WESTW); seat(83.6, 116, EASTW); seat(83.6, 70, EASTW); seat(26.8, 8.6, WESTW + 0.6); seat(48, -39.2, Math.PI); seat(36, 5.6, Math.PI - 0.2); seat(-32.3, 28, EASTW); seat(80.6, 26, EASTW);
+  seat(43.3, 108.4, EASTW); seat(43.3, 82.6, EASTW); seat(43.3, 65.4, EASTW); seat(83.6, 116, EASTW); seat(83.6, 70, EASTW); seat(26.8, 8.6, WESTW + 0.6); seat(48, -39.2, Math.PI); seat(36, 5.6, Math.PI - 0.2); seat(-32.3, 28, EASTW); seat(80.6, 26, EASTW);
   const people = [
-    ...hanami(k, 58.6, 118.2, '#3f7fb8', 3, 1), ...hanami(k, 66.2, 99.6, '#d8573f', 3, 2), ...hanami(k, 76.4, 93.4, '#3f7fb8', 3, 3), ...hanami(k, 66.6, 71.5, '#5a9a68', 3, 4), ...hanami(k, 67, 44.8, '#e0a03a', 3, 6),
+    ...hanami(k, 58.6, 118.2, '#3f7fb8', 3, 1), ...hanami(k, 66.2, 99.6, '#d8573f', 3, 2), ...hanami(k, 76.4, 93.4, '#3f7fb8', 3, 3), ...hanami(k, 66.6, 71.5, '#5a9a68', 3, 4), ...hanami(k, 67, 44.8, '#e0a03a', 3, 6), ...hanami(k, 45.4, 12.2, '#d8573f', 3, 8),
   ];
+  // Đèn giấy đặt trên cỏ quanh tấm bạt bên ao
+  for (const [x, z] of [[42.9, 13.9], [47.7, 14.2], [43.6, 10.2]] as const) k.at(x, height(x, z), z, x, () => { for (const a of [-0.13, 0.13]) for (const b of [-0.13, 0.13]) k.box('#3a2a24', 0.03, 0.62, 0.03, a, 0, b); k.lit('#ffe3b4', 0.24, 0.42, 0.24, 0, 0.13, 0); k.box('#3a2a24', 0.32, 0.03, 0.32, 0, 0.58, 0); k.lamp(0, 0.36, 0, 1.5); });
   // Biển nhỏ lễ hội hoa
   k.at(47.4, 0, 142.6, 0.2, () => { for (const e of [-0.7, 0.7]) k.box('#6d4b38', 0.1, 2.3, 0.1, e); k.box('#6d4b38', 1.7, 0.08, 0.16, 0, 2.3); k.label({ text: 'さくら祭り', sub: '夜桜ライトアップ', bg: '#f8d9e1', fg: '#b3355c', glow: 0.7, size: 0.5 }, 1.5, 0.8, 0, 1.72, 0.03); k.label({ text: 'さくら祭り', bg: '#f8d9e1', fg: '#b3355c', glow: 0.7, size: 0.5 }, 1.5, 0.8, 0, 1.72, -0.03, Math.PI); k.block(1.6, 0.2, 0, 0, 2); });
   return people;
 }
 
-/** Hàng rào cây cắt tỉa dọc trục z, bám theo mặt đất. */
-function trimmedHedge(k: Kit, x: number, z0: number, z1: number) {
-  const n = Math.round((z0 - z1) / 1.05), r = rng(Math.round(x));
-  for (let i = 0; i < n; i++) { const z = z0 - (i + 0.5) * ((z0 - z1) / n), y = height(x, z); k.ball(['#4f8048', '#5a8c50', '#47763f'][i % 3], 0.72, x + (r() - 0.5) * 0.1, y + 0.46, z, 0.72, 0.8, 1.05, 0); if (r() < 0.3) k.ball(['#e8628f', '#f39ab8'][i % 2], 0.1, x + (r() - 0.5) * 0.5, y + 0.98, z, 1, 0.8, 1, 0); }
-  k.block(0.8, z0 - z1, x, (z0 + z1) / 2, 1);
-}
-
 export function parkStone(k: Kit): { stair: T.Stair } {
-  pondEdge(k); trimmedHedge(k, 110, 150, -60.8); trimmedHedge(k, -44.5, -35, -60.8);
+  pondEdge(k); k.block(0.8, 211, 110, 44.6, 1.1); k.block(0.8, 26, -44.5, -48, 3.2);
   k.at(32.4, height(32.4, -1.4), -1.4, 0, () => T.stoneLantern(k, 'yukimi', { s: 1.25, pool: false })); k.at(65, height(65, -27.5), -27.5, 0, () => T.stoneLantern(k, 'yukimi', { s: 1.1, seed: 4, pool: false }));
   const slope = (_x: number, z: number) => (RISE * (STEPS.z0 - z)) / (STEPS.z0 - STEPS.z1);
   const stair = T.stoneStair(k, { from: [STEPS.x, STEPS.z0], to: [STEPS.x, STEPS.z1], height: slope, w: STEPS.w, rail: 'sides', railColor: '#c9ccc8', moss: 0.35 });
@@ -161,19 +194,20 @@ export function parkStone(k: Kit): { stair: T.Stair } {
 }
 
 // ——— Quảng trường dưới chân tháp ———
+/** Bồn cây viền quảng trường; phía tây chừa lối sang khe phong. */
+export const PLAZA_HEDGES: HedgeRun[] = [{ from: [3.5, -128.6], to: [21.5, -128.6] }, { from: [82.5, -128.6], to: [100.5, -128.6] }, { from: [-6, -74.4], to: [-6, -95.9] }, { from: [-6, -100.1], to: [-6, -128] }, { from: [110.2, -74], to: [110.2, -128] }].map((h) => ({ ...h, h: 0.86, w: 0.98 }) as HedgeRun);
+const POLES = [[24, 1], [27.4, 0], [76.6, 2], [80, 1]] as const, POLE_Z = -100.5;
+/** Cờ trước cửa tháp: quốc kỳ, cờ tháp 333 m và cờ lễ hội hoa, cùng bay một chiều gió với đàn cá. */
+export const FLAGS: Cloth[] = POLES.map(([x, cell], i) => ({ at: [x + 0.08, TOWER_AT.y + 8.9, POLE_Z], dir: [1, -0.22], w: 2.25, h: 1.45, cell, kind: 'flag', seed: i * 1.7 }));
 export function plaza(k: StreetKit) {
   const Y = TOWER_AT.y + 0.03, at = (x: number, z: number, ry: number, fn: () => void) => k.at(x, Y, z, ry, fn);
-  const hedge = (x: number, z: number, len: number, ry = 0) => at(x, z, ry, () => {
-    const r = rng(Math.round(x * 3 + z)); k.box('#a59d8f', len, 0.34, 1.3); k.box('#6b5a48', len - 0.16, 0.04, 1.14, 0, 0.32); for (let i = 0; i < len / 0.62; i++) { const u = -len / 2 + 0.4 + i * 0.62; k.ball(i % 3 ? '#4f8048' : '#5f9455', 0.5, u, 0.72, (r() - 0.5) * 0.2, 1, 1.05, 0.95, 0); if (r() < 0.55) k.ball(['#e8628f', '#f39ab8', '#ffffff'][i % 3], 0.11, u + r() * 0.3, 1.12 + r() * 0.12, 0.25 + r() * 0.2, 1, 0.8, 1, 0); }
-    k.block(len, 1.4, 0, 0, 1.4);
-  });
-  hedge(12.5, -128.6, 18); hedge(91.5, -128.6, 18); hedge(-6, -101, 54, WESTW); hedge(110.2, -101, 54, WESTW);
+  for (const { from: [ax, az], to: [bx, bz] } of PLAZA_HEDGES) { const len = Math.hypot(bx - ax, bz - az), ry = Math.abs(bz - az) > 1 ? WESTW : 0; at((ax + bx) / 2, (az + bz) / 2, ry, () => { k.box('#a59d8f', len, 0.34, 1.3); k.box('#6b5a48', len - 0.16, 0.04, 1.14, 0, 0.32); k.block(len, 1.4, 0, 0, 1.4); }); }
   // Bến taxi
   at(75, -76.2, 0, () => {
     k.cyl('#8a9299', 0.05, 0.06, 2.7, -8.6, 0, 0, 8); k.box('#1d2747', 0.76, 0.76, 0.08, -8.6, 1.9, 0); k.label({ text: 'タクシー\nのりば', bg: '#1d2747', fg: '#ffd23c', glow: 0.9, size: 0.4, font: 'body' }, 0.7, 0.7, -8.6, 2.28, 0.05); k.label({ text: 'TAXI', bg: '#1d2747', fg: '#ffd23c', glow: 0.9, size: 0.5 }, 0.7, 0.7, -8.6, 2.28, -0.05, Math.PI); k.block(0.2, 0.2, -8.6, 0, 1.6);
   });
-  // Quầy bánh crepe và bảng số đo của tháp
-  at(26.6, -91.4, 0.0, () => T.stall(k, 'sweets')); at(30.9, -91.8, 0.0, () => T.stall(k, 'charms'));
+  // Dãy quầy ăn vặt và bảng số đo của tháp
+  at(26.6, -91.4, 0, () => T.stall(k, 'sweets')); at(30.9, -91.8, 0, () => T.stall(k, 'charms')); at(22.3, -91.0, 0, () => T.stall(k, 'dango')); at(18, -90.6, 0, () => T.stall(k, 'senbei'));
   at(73.5, -84.5, EASTW * 0.5, () => {
     for (const e of [-1.2, 1.2]) k.box('#c43f2b', 0.14, 2.6, 0.14, e); k.box('#c43f2b', 2.6, 0.14, 0.18, 0, 2.6); k.box('#f6efe0', 2.3, 1.75, 0.08, 0, 0.75);
     k.label({ key: 'thongso', res: 260, glow: 0.65, draw: (c, W, H) => {
@@ -183,7 +217,7 @@ export function plaza(k: StreetKit) {
     } }, 2.2, 1.66, 0, 1.63, 0.05); k.block(1.7, 1.7, 0, 0, 2.6);
   });
   for (const [x, z, ry] of [[18, -78.4, 0], [40, -78.4, 0], [64, -78.4, 0], [97, -78.4, 0]] as const) at(x, z, ry, () => planter(k, 3, 0.8, x % 4 ? '#e8628f' : '#f3a3ba'));
-  for (const [x, z, ry] of [[22, -79, 0], [44.5, -79, Math.PI], [13.5, -92, WESTW], [90, -92, EASTW]] as const) at(x, z, ry, () => bench(k));
+  for (const [x, z, ry] of [[22, -79, 0], [44.5, -79, Math.PI], [12.4, -92, WESTW], [90, -92, EASTW]] as const) at(x, z, ry, () => bench(k));
   for (const [x, z] of [[4, -78], [32, -78], [72, -78.6], [100, -78], [21, -98], [83, -98]] as const) at(x, z, 0, () => streetLamp(k, 'post', '#7a3a2c'));
   // Hoa thị la bàn lát giữa sân, dưới vòm cờ cá
   at(AXIS, -91, 0, () => k.label({ key: 'laban', bg: null, glow: 0.05, res: 90, draw: (c, W) => {
@@ -208,8 +242,8 @@ export function plaza(k: StreetKit) {
   at(67.6, -125.9, 0, () => { for (let i = 0; i < 8; i++) { const x = (i % 4) * 0.56 - 0.84, y = i < 4 ? 0.12 : 0.78, c = ['#d4432a', '#f2c233', '#2f77c4', '#3f9a5f', '#f39ab8', '#7a5fc0', '#ef7f3a', '#59b7c9'][i]; k.box(c, 0.52, 0.62, 0.5, x, y, 0); k.lit('#f7f3e6', 0.44, 0.32, 0.03, x, y + 0.26, 0.25); for (let j = 0; j < 7; j++) k.ball(['#e2574c', '#f2b632', '#4ba06b', '#3c86c4', '#f39ab8'][(i + j) % 5], 0.055, x - 0.15 + (j % 4) * 0.1, y + 0.32 + Math.floor(j / 4) * 0.11, 0.27, 1, 1, 0.7, 0); k.cyl('#e9e4d8', 0.05, 0.05, 0.03, x + 0.1, y + 0.1, 0.25, 8); } k.block(2.3, 0.6, 0, 0, 1.5); k.lamp(0, 1.2, 0.5, 2.4); });
   T.banners(k, [28.5, 32, 35.5, 72.5, 76].map((x) => ({ x, y: Y, z: -125.2, ry: 0 })), { text: '東京タワー', bg: '#d4432a', h: 3.7, w: 0.66 });
   for (const x of [30.2, 37.6, 74.2, 78.6]) at(x, -126, 0, () => planter(k, 1.9, 0.7, '#f3a3ba'));
-  // Cột cờ và thảm xếp hàng trước cửa
-  for (const [x, c] of [[24, '#d4432a'], [27.4, '#f6efe0'], [76.6, '#f6efe0'], [80, '#d4432a']] as const) at(x, -100.5, 0, () => { k.cyl('#c9ccc8', 0.05, 0.07, 9, 0, 0, 0, 8); k.ball('#e0ad3d', 0.1, 0, 9.05, 0); k.boxr(c, 1.5, 0.95, 0.03, 0.8, 8.3, 0, 0, 0.12, -0.05); k.block(0.2, 0.2, 0, 0, 3); });
+  // Cột cờ
+  for (const [x] of POLES) at(x, POLE_Z, 0, () => { k.cyl('#a59d8f', 0.42, 0.48, 0.3, 0, 0, 0, 10); k.cyl('#d4d8d6', 0.045, 0.075, 9.1, 0, 0.2, 0, 8); k.ball('#e0ad3d', 0.11, 0, 9.4, 0); k.block(0.7, 0.7, 0, 0, 3); });
 }
 
 /** Người ngồi, đứng ngắm quanh quảng trường. */

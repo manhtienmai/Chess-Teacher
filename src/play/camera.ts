@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, smooth, turn } from '../core/math';
 import type { Region, Shot, Viewpoint } from '../world/region';
 
+const UP = new THREE.Vector3(0, 1, 0);
 const v3 = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
 /** Đạo diễn hình ảnh: camera theo sau, camera trò chuyện, điểm ngắm cảnh và cảnh giới thiệu. */
@@ -93,9 +94,12 @@ export class CameraRig {
   updateTalk(dt: number, region: Region, p: THREE.Vector3, n: THREE.Vector3) {
     const mx = (p.x + n.x) / 2, mz = (p.z + n.z) / 2, y = (p.y + n.y) / 2, a = Math.atan2(p.x - n.x, p.z - n.z), d = this.wide ? 4 : 5;
     const org = new THREE.Vector3(mx, y + 1.3, mz);
-    // Chọn phía ít bị nhà che hơn
-    const rooms = [0.95, -0.95].map((o) => { const dir = new THREE.Vector3(Math.sin(a + o), 0.12, Math.cos(a + o)); return { dir, room: region.cameraRoom(org, dir, d) }; });
-    const best = rooms[1].room > rooms[0].room + 0.4 ? rooms[1] : rooms[0];
+    // Chọn một lần cho cả cuộc trò chuyện: góc nào thoáng, không vướng nhà, cột đèn hay thân cây
+    if (this.talk?.n !== n) {
+      const all = [0.95, -0.95, 0.6, -0.6, 1.35, -1.35].map((o, i) => { const dir = new THREE.Vector3(Math.sin(a + o), 0.12, Math.cos(a + o)); return { o, score: region.cameraRoom(org.clone(), dir, d) - (region.sidestep(org, dir, d) ? 1.6 : 0) - i * 0.12 }; });
+      this.talk = { n, o: all.sort((x, y) => y.score - x.score)[0].o };
+    }
+    const dir = new THREE.Vector3(Math.sin(a + this.talk.o), 0.12, Math.cos(a + this.talk.o)), best = { dir, room: region.cameraRoom(org, dir, d) };
     const from = org.clone().addScaledVector(best.dir, best.room);
     from.y = Math.max(from.y, region.ground(from.x, from.z) + 0.4);
     this.yaw = turn(this.yaw, Math.atan2(best.dir.x, best.dir.z), damp(3, dt));
@@ -105,11 +109,44 @@ export class CameraRig {
   orbit(look: { x: number; y: number; zoom: number }, min = 0.6, max = 14) {
     this.yaw -= look.x * 0.0052;
     this.pitch = clamp(this.pitch + look.y * 0.004, -0.75, 1.15);
-    this.dist = clamp(this.dist + look.zoom * (this.dist < 3 ? 0.5 : 1), min, max);
+    // Đài quan sát giới hạn khoảng lùi, nhưng không xoá khoảng cách người chơi đã chọn ở dưới đất
+    if (look.zoom) { const d = Math.min(this.dist, max); this.dist = clamp(d + look.zoom * (d < 3 ? 0.5 : 1), min, max); }
   }
 
-  /** `limit`: khoảng cách tối đa cho phép (trong nhà, trên thuyền). */
-  updateFollow(dt: number, region: Region, p: THREE.Vector3, limit = Infinity, stiff = 14) {
+  private talk: { n: THREE.Vector3; o: number } | null = null;
+  private lean = 0;
+  private side = 1;
+
+  /** Nền đất phía sau cao hơn (bậc thềm, bờ kè): nâng camera cho thấy trọn người; vách đứng thì dừng trước vách. */
+  private overGround(region: Region, at: THREE.Vector3, dir: THREE.Vector3, room: number) {
+    const n = 14;
+    let last = region.ground(at.x, at.z) - at.y;
+    for (let i = 1; i <= n; i++) {
+      const d = (room * i) / n, g = region.ground(at.x + dir.x * d, at.z + dir.z * d) - at.y, need = Math.max((g + 0.35) / d, (g + 0.9) / d - 0.75 / room);
+      const step = g - last;
+      last = g;
+      if (need <= dir.y) continue;
+      if (need > 0.85 || (step > 0.7 && d > 2)) return Math.max(0.7, d - 0.4);
+      dir.y = need;
+    }
+    return room;
+  }
+
+  /** Chỗ chật: đứng chếch qua vai để gáy nhân vật không che mất cảnh. */
+  private shoulder(region: Region, at: THREE.Vector3, dir: THREE.Vector3, from: THREE.Vector3, room: number) {
+    const k = smooth(3, 1.7, room), flat = Math.hypot(dir.x, dir.z) || 1;
+    if (k <= 0) return;
+    const free = (s: number) => region.cameraRoom(from.clone(), new THREE.Vector3((dir.z / flat) * s, 0, (-dir.x / flat) * s), 1.1);
+    let gap = free(this.side);
+    if (gap < 0.9) { const other = free(-this.side); if (other > gap) { this.side = -this.side; gap = other; } }
+    const m = Math.min(0.62, Math.max(0, gap - 0.35)) * k * this.side, x = (dir.z / flat) * m, z = (-dir.x / flat) * m;
+    from.x += x; from.z += z; at.x += x * 0.9; at.z += z * 0.9;
+    from.y += 0.14 * k; at.y += 0.08 * k;
+  }
+
+  /** `limit`: khoảng cách tối đa cho phép (trong nhà, trên thuyền). `free`: đang đi lại trên mặt đất. */
+  updateFollow(dt: number, region: Region, p: THREE.Vector3, limit = Infinity, stiff = 14, free = true) {
+    this.talk = null;
     const eye = 1.45, at = new THREE.Vector3(p.x, p.y + eye, p.z), c = Math.cos(this.pitch);
     const dir = new THREE.Vector3(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c);
     if (this.firstPerson) {
@@ -117,8 +154,17 @@ export class CameraRig {
       this.apply(from, from.clone().addScaledVector(dir, -4), damp(24, dt), this.baseFov + 6);
       return;
     }
-    const want = Math.min(this.dist, limit), from = at.clone().addScaledVector(dir, region.cameraRoom(at, dir, want));
+    const want = Math.min(this.dist, limit);
+    if (free) {
+      this.lean = lerp(this.lean, region.sidestep(at, dir, want, this.lean), this.fresh ? 1 : damp(5, dt));
+      dir.applyAxisAngle(UP, this.lean);
+    }
+    let room = region.cameraRoom(at, dir, want);
+    const staged = dir.lengthSq() > 2.2; // vùng đất đang tự sắp khung hình
+    if (free && !staged && !region.level) room = this.overGround(region, at, dir, room);
+    const from = at.clone().addScaledVector(dir, room);
     from.y = Math.max(from.y, region.ground(from.x, from.z) + 0.35);
+    if (free && !staged) this.shoulder(region, at, dir, from, room);
     if (this.pitch < 0) at.y -= this.pitch * want * 1.1; // camera đã chạm đất: ngước nhìn trời thay vì hạ thấp thêm
     this.apply(from, at, damp(stiff, dt), this.baseFov);
   }

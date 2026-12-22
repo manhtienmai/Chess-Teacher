@@ -3,6 +3,7 @@ import type { Look } from '../../characters/avatar';
 import { clamp, damp, noise2, rng, smooth } from '../../core/math';
 import { Water } from '../../render/water';
 import * as B from '../buildings';
+import { lanternLit } from '../blossom';
 import { Fireworks } from '../fireworks';
 import { Kit } from '../kit';
 import { MountFuji } from '../landmarks/fuji';
@@ -89,7 +90,7 @@ export default class Town extends Region {
   }
 
   private buildWater() {
-    const pond = new Water(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), this.sky.colors, { deep: '#2f7f86', alpha: 0.42, ripple: 0.5, mirror: 0.8, petals: 0.16, flow: [0.05, 0.03] });
+    const pond = new Water(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), this.sky.colors, { deep: '#2f7f86', alpha: 0.42, ripple: 0.5, mirror: 0.8, petals: 0.16, flow: [0.05, 0.03], reach: 26 });
     pond.scale.set(POND.rx * 1.05, 1, POND.rz * 1.05);
     pond.position.set(POND.x, POND.level, POND.z);
     this.scene.add(pond);
@@ -243,6 +244,7 @@ export default class Town extends Region {
       // Nhà, đền
       { x: -25, z: 4, s: 1.15 }, { x: -44.5, z: 6.4, s: 1.15 }, { x: -11.8, z: -54, s: 1.1 }, { x: -12.2, z: -66, s: 1.2 }, { x: 12.3, z: -42, s: 1.05 }, { x: -12.6, z: -41, s: 1.05 }, { x: -19, z: 28, s: 1.2 }, { x: -58, z: 28, s: 1.2 },
     ];
+    lanternLit(f.leafMaterial());
     f.sakura(sakura);
     for (const s of sakura) this.posts.push({ x: s.x, z: s.z, r: 0.42 * s.s });
 

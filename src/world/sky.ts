@@ -109,17 +109,18 @@ export class Sky {
           c=mix(c,uSun*1.05,smoothstep(.86,1.,s)*.35*(1.-uNight*.6));
           vec2 g=d.xz/(d.y+.35)*90.; vec2 cell=floor(g); float st=h(cell);
           c+=uNight*smoothstep(.986,1.,st)*smoothstep(.32,.05,length(fract(g)-.5))*smoothstep(.06,.3,y)*(.7+.5*sin(uTime*2.+st*900.));
-          float disc=smoothstep(.99785,.9982,s);
-          vec3 orb=mix(vec3(1.,.95,.84)*2.6,vec3(.93,.96,1.)*(1.25+.16*n3(d*95.)),uNight);
+          float set=smoothstep(.62,.36,L.y)*(1.-uNight), disc=smoothstep(mix(.99785,.9973,set),mix(.9982,.99795,set),s);
+          float up=clamp((d.y-L.y)/.068+.5,0.,1.); // mặt trời lặn: vàng ở đỉnh, đỏ cam ở đáy, viền mềm
+          vec3 orb=mix(mix(vec3(1.,.95,.84)*2.6,mix(vec3(1.4,.42,.12),vec3(1.6,1.02,.36),up),set),vec3(.93,.96,1.)*(1.25+.16*n3(d*95.)),uNight);
           c=mix(c,orb,disc);
-          c+=mix(uSun*.5,vec3(.35,.45,.8)*.35,uNight)*pow(max(s,0.),mix(90.,260.,uNight));
+          c+=(1.-disc*set)*mix(uSun*.5,vec3(.35,.45,.8)*.35,uNight)*pow(max(s,0.),mix(90.,260.,uNight));
           // Mây dải phẳng kiểu tranh khắc gỗ, có mặt sáng quay về mặt trời
           vec3 q=vec3(d.x,d.y*4.6,d.z)*2.1+vec3(uTime*.006,0.,uTime*.003);
           float w=n3(q*.6+11.)*.5; float a=fbm(q+w), b=fbm(q+w+vec3(L.x,L.y*2.4,L.z)*.16);
           float lim=mix(.68,.44,uCloud); float cov=smoothstep(lim,lim+.1,a)*smoothstep(.015,.12,y)*smoothstep(.75,.34,y);
           float lit=clamp(.52+(a-b)*4.2,0.,1.);
           vec3 cl=mix(mix(uMid,uTop,.28),mix(uLow,vec3(1.),.62-uNight*.3)*mix(vec3(1.),uSun,.25),lit); cl=mix(cl,uMid*1.12,uNight*.72);
-          c=mix(c,cl,cov*.8);
+          c=mix(c,cl,cov*.8*(1.-.65*disc*set));
           gl_FragColor=vec4(c,1.);
           #include <colorspace_fragment>
         }`,

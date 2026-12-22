@@ -4,13 +4,15 @@ import type { NpcSpec, RegionContent, Word } from '../types';
 /** Mỗi từ gắn với một vật có thật quanh Tháp Tokyo (xem Tower.register). */
 const words: Word[] = [
   { id: 'tk-takushi', ja: 'タクシー', romaji: 'takushī', vi: 'xe taxi', root: 'Từ mượn: taxi', ex: { ja: 'タクシーで ホテルへ {帰|かえ}ります。', romaji: 'Takushī de hoteru e kaerimasu.', vi: 'Tôi về khách sạn bằng taxi.' }, note: 'Cửa sau bên trái do tài xế đóng mở, khách không cần chạm vào.' },
-  { id: 'tk-shingo', ja: '{信号|しんごう}', romaji: 'shingō', vi: 'đèn giao thông', root: 'Hán Việt: Tín hiệu', ex: { ja: '{信号|しんごう}が {青|あお}です。{道|みち}を {渡|わた}りましょう。', romaji: 'Shingō ga ao desu. Michi o watarimashō.', vi: 'Đèn xanh rồi. Mình qua đường thôi.' }, note: 'Người Nhật gọi đèn xanh lá là 青 (ao), nghĩa gốc là xanh dương.' },
-  { id: 'tk-koen', ja: '{公園|こうえん}', romaji: 'kōen', vi: 'công viên', root: 'Hán Việt: Công viên', ex: { ja: '{公園|こうえん}で {昼|ひる}ご{飯|はん}を {食|た}べます。', romaji: 'Kōen de hirugohan o tabemasu.', vi: 'Tôi ăn trưa ở công viên.' }, note: 'Nơi này là 芝公園 (Shiba Kōen), một trong những công viên lâu đời nhất Nhật Bản.' },
-  { id: 'tk-tawa', ja: 'タワー', romaji: 'tawā', vi: 'tòa tháp', root: 'Từ mượn: tower', ex: { ja: 'あの {赤|あか}い タワーは とても {高|たか}いです。', romaji: 'Ano akai tawā wa totemo takai desu.', vi: 'Tòa tháp màu đỏ kia rất cao.' }, note: 'Tháp Tokyo cao 333 m. Dấu ー kéo dài âm cuối: tawā.' },
-  { id: 'tk-mon', ja: '{門|もん}', romaji: 'mon', vi: 'cổng', root: 'Hán Việt: Môn', ex: { ja: '{門|もん}の {前|まえ}で {写真|しゃしん}を {撮|と}ります。', romaji: 'Mon no mae de shashin o torimasu.', vi: 'Tôi chụp ảnh trước cổng.' }, note: 'Nhìn chữ 門: đúng hình hai cánh cổng. Cổng đỏ này cao 21 m, dựng năm 1622.' },
-  { id: 'tk-tera', ja: 'お{寺|てら}', romaji: 'otera', vi: 'chùa', root: 'Hán Việt: Tự', ex: { ja: 'お{寺|てら}の {後|うし}ろに タワーが あります。', romaji: 'Otera no ushiro ni tawā ga arimasu.', vi: 'Phía sau chùa có tòa tháp.' }, note: 'お寺 là chùa Phật giáo, còn 神社 là đền Thần đạo. Trong tên chùa, chữ 寺 thường đọc là じ: 増上寺 (Zōjō-ji).' },
-  { id: 'tk-kaidan', ja: '{階段|かいだん}', romaji: 'kaidan', vi: 'cầu thang, bậc thềm', root: 'Hán Việt: Giai đoạn', ex: { ja: 'この {階段|かいだん}は {二十五段|にじゅうごだん}です。', romaji: 'Kono kaidan wa nijūgo-dan desu.', vi: 'Cầu thang này có 25 bậc.' }, note: 'Âm Hán Việt là "giai đoạn" nhưng tiếng Nhật nghĩa là cầu thang. 段 (dan) dùng để đếm bậc, bạn thử đếm xem.' },
+  { id: 'tk-shingo', ja: '{信号|しんごう}', romaji: 'shingō', vi: 'đèn giao thông', root: 'Hán Việt: Tín hiệu', ex: { ja: '{信号|しんごう}が {青|あお}です。{道|みち}を {渡|わた}りましょう。', romaji: 'Shingō ga ao desu. Michi o watarimashō.', vi: 'Đèn xanh rồi. Mình qua đường thôi.' }, note: 'Người Nhật gọi đèn xanh lá là 青 (ao). Ngày xưa từ này chỉ chung cả xanh lá lẫn xanh dương.' },
+  { id: 'tk-bento', ja: 'お{弁当|べんとう}', romaji: 'obentō', vi: 'cơm hộp', root: 'Hán Việt: Biện đương', ex: { ja: '{公園|こうえん}で お{弁当|べんとう}を {食|た}べます。', romaji: 'Kōen de obentō o tabemasu.', vi: 'Tôi ăn cơm hộp ở công viên.' }, note: 'Chiếc hộp sơn đen giữa tấm bạt đựng cơm nắm, cá hồi và rau. Cơm hộp mang đi ngắm hoa gọi là 花見弁当 (hanami bentō).' },
+  { id: 'tk-tawa', ja: 'タワー', romaji: 'tawā', vi: 'tháp cao kiểu hiện đại', root: 'Từ mượn: tower', ex: { ja: 'あの {赤|あか}い タワーは とても {高|たか}いです。', romaji: 'Ano akai tawā wa totemo takai desu.', vi: 'Tòa tháp màu đỏ kia rất cao.' }, note: 'Tháp Tokyo cao 333 m. Dấu ー kéo dài âm cuối: tawā.' },
+  { id: 'tk-basutei', ja: 'バス{停|てい}', romaji: 'basutei', vi: 'trạm xe buýt', root: 'Từ mượn: bus; 停 là Đình', ex: { ja: 'バス{停|てい}で バスを {待|ま}ちます。', romaji: 'Basutei de basu o machimasu.', vi: 'Tôi chờ xe buýt ở trạm.' }, note: 'Bảng giờ dưới tấm biển tròn đọc từ trái sang: số đầu là giờ, các số sau là phút. Chữ 停 nghĩa là dừng lại, như trong "đình chỉ".' },
+  { id: 'tk-omamori', ja: 'お{守|まも}り', romaji: 'omamori', vi: 'bùa cầu may', root: 'Hán Việt: Thủ (chữ 守)', ex: { ja: 'この お{守|まも}りを {一|ひと}つ ください。', romaji: 'Kono omamori o hitotsu kudasai.', vi: 'Cho tôi một lá bùa này ạ.' }, note: 'Quầy này là 授与所 (juyosho), nơi chùa 増上寺 (Zōjō-ji) trao bùa. Người Nhật thường giữ bùa khoảng một năm rồi mang trả lại chùa.' },
+  { id: 'tk-deguchi', ja: '{出口|でぐち}', romaji: 'deguchi', vi: 'lối ra, cửa ra', root: 'Hán Việt: Xuất khẩu', ex: { ja: '{出口|でぐち}は どこですか。', romaji: 'Deguchi wa doko desu ka.', vi: 'Lối ra ở đâu ạ?' }, note: 'Đây là lối ra A4 của ga 芝公園. Dưới chân cầu thang có tấm biển 夜間は A3 出口へ: ban đêm, xin dùng lối ra A3. Âm Hán Việt là "xuất khẩu" nhưng tiếng Nhật chỉ có nghĩa là lối ra.' },
+  { id: 'tk-oto', ja: '{音|おと}', romaji: 'oto', vi: 'âm thanh, tiếng động', root: 'Hán Việt: Âm', ex: { ja: '{鐘|かね}の {音|おと}が {聞|き}こえます。', romaji: 'Kane no oto ga kikoemasu.', vi: 'Tôi nghe thấy tiếng chuông.' }, note: 'Bạn vừa làm chày gỗ đung đưa: đợi một nhịp rồi nghe chuông ngân. Quả chuông đồng này đúc năm 1673, nặng khoảng 15 tấn.' },
   { id: 'tk-kazaguruma', ja: '{風車|かざぐるま}', romaji: 'kazaguruma', vi: 'chong chóng', root: 'Hán Việt: Phong xa', ex: { ja: '{風|かぜ}で {風車|かざぐるま}が {回|まわ}ります。', romaji: 'Kaze de kazaguruma ga mawarimasu.', vi: 'Chong chóng quay trong gió.' }, note: 'Ở chùa này, cha mẹ đặt chong chóng bên tượng Địa Tạng để tưởng nhớ và cầu bình an cho con.' },
+  { id: 'tk-momiji', ja: 'もみじ', romaji: 'momiji', vi: 'cây phong, lá phong', root: 'Hán Việt: Hồng diệp (chữ 紅葉)', ex: { ja: 'もみじの {葉|は}は {小|ちい}さいです。', romaji: 'Momiji no ha wa chiisai desu.', vi: 'Lá phong thì nhỏ.' }, note: 'Khe suối này tên là もみじ谷 (Momiji-dani), "khe lá phong". Mùa xuân lá xanh non, có vài cây lá đỏ sẵn; đến cuối tháng 11 cả khe mới đỏ rực.' },
   { id: 'tk-koinobori', ja: '{鯉|こい}のぼり', romaji: 'koinobori', vi: 'cờ cá chép', root: 'Hán Việt: Lý (chữ 鯉); のぼり là thuần Nhật', ex: { ja: '{鯉|こい}のぼりが たくさん あります。', romaji: 'Koinobori ga takusan arimasu.', vi: 'Có rất nhiều cờ cá chép.' }, note: 'Treo dịp Tết Thiếu nhi 5/5 để mong trẻ khỏe mạnh. Ở đây có 333 con, bằng số mét của tháp.' },
   { id: 'tk-omiyage', ja: 'お{土産|みやげ}', romaji: 'omiyage', vi: 'quà mang về', root: 'Hán Việt: Thổ sản', ex: { ja: '{母|はは}に お{土産|みやげ}を {買|か}います。', romaji: 'Haha ni omiyage o kaimasu.', vi: 'Tôi mua quà cho mẹ.' }, note: 'Cách đọc みやげ là đặc biệt, phải nhớ cả cụm. Người Nhật đi chơi xa thường mua quà cho gia đình và đồng nghiệp.' },
   { id: 'tk-erebeta', ja: 'エレベーター', romaji: 'erebētā', vi: 'thang máy', root: 'Từ mượn: elevator', ex: { ja: 'エレベーターで {上|うえ}へ {行|い}きます。', romaji: 'Erebētā de ue e ikimasu.', vi: 'Tôi đi lên trên bằng thang máy.' }, note: 'Trợ từ で chỉ phương tiện: "bằng thang máy".' },
@@ -39,7 +41,7 @@ const npcs: NpcSpec[] = [
             { ja: 'ごちそうさまでした。', romaji: 'Gochisōsama deshita.', vi: 'Cảm ơn vì bữa ăn.', why: 'ごちそうさまでした là câu nói sau khi ăn xong.' },
             { ja: 'お{大事|だいじ}に。', romaji: 'Odaiji ni.', vi: 'Giữ gìn sức khỏe nhé.', why: 'お大事に là lời chúc dành cho người đang ốm.' },
           ]);
-          await t.explain('Trên đài quan sát, tìm tấm bảng 西 (phía tây) rồi nhìn ra chân trời.');
+          await t.explain('Ra khỏi thang máy là gặp ngay cửa kính phía 西 (tây). Nhìn ra chân trời, hơi chếch sang trái.');
         }
         return;
       }
@@ -58,7 +60,7 @@ const npcs: NpcSpec[] = [
         { ja: '{赤|あか}と {白|しろ}です。', romaji: 'Aka to shiro desu.', vi: 'Đỏ và trắng ạ.', ok: true },
         { ja: '{黒|くろ}と {黄色|きいろ}です。', romaji: 'Kuro to kiiro desu.', vi: 'Đen và vàng ạ.', why: '黒 (kuro) là màu đen, 黄色 (kiiro) là màu vàng.' },
       ]);
-      await t.explain('Màu sơn thật có tên là "cam quốc tế" để máy bay dễ nhìn thấy, nhưng người Nhật vẫn quen gọi là 赤い タワー.');
+      await t.explain('Màu sơn thật tên là "cam quốc tế", được chọn để máy bay dễ nhìn thấy tháp. Dù vậy, người Nhật vẫn quen gọi là 赤い タワー.');
       await t.arrange('Bạn muốn lên đài quan sát. Xếp câu: "Tôi muốn đi lên trên."', [
         { ja: '{上|うえ}', romaji: 'ue', vi: 'phía trên' },
         { ja: 'へ', romaji: 'e', vi: 'trợ từ chỉ hướng' },
@@ -73,7 +75,7 @@ const npcs: NpcSpec[] = [
       ]);
       await t.explain('まいります là cách nói khiêm nhường của 行きます và 来ます. Bạn sẽ nghe câu này trong thang máy và nhà ga khắp Nhật Bản.');
       t.bow();
-      await t.say({ ja: 'エレベーターは あちらです。{行|い}って らっしゃい！', romaji: 'Erebētā wa achira desu. Itterasshai!', vi: 'Thang máy ở đằng kia ạ. Chúc bạn đi vui!' });
+      await t.say({ ja: 'エレベーターは あちらです。{行|い}ってらっしゃい！', romaji: 'Erebētā wa achira desu. Itterasshai!', vi: 'Thang máy ở đằng kia ạ. Chúc bạn đi vui!' });
       await t.stamp('tawa');
       await t.explain('Cửa thang máy nằm giữa mặt tiền, dưới hàng chữ 東京タワー. Lên tới nơi, nhớ tìm ô kính dưới sàn.');
     },
@@ -111,4 +113,11 @@ const npcs: NpcSpec[] = [
   },
 ];
 
-export const tower: RegionContent = { words, npcs };
+/** Đã lên tới đài: xem một từ chỉ có ở trên cao. */
+const ALOFT = ['tk-tenbodai', 'tk-mado', 'tk-biru'];
+export const tower: RegionContent = {
+  words, npcs,
+  afterInspect: (w, t) => { if (ALOFT.includes(w.id)) t.setFlag('tower:aloft'); return null; },
+  // Lời chia tay của Aoi là "lên trên nhé": nhiệm vụ kế tiếp đưa người chơi vào thang máy ngay sau lưng cô
+  goal: (t) => (t.hasStamp('tawa') && !t.flag('tower:aloft') ? { text: 'Vào thang máy cạnh Aoi, lên đài quan sát 150 m', npc: 'aoi' } : null),
+};

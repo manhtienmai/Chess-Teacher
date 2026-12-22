@@ -5,8 +5,8 @@ export const GREET: Line[] = [
   { ja: 'こんにちは。', romaji: 'Konnichiwa.', vi: 'Xin chào (ban ngày).' },
   { ja: 'こんばんは。', romaji: 'Konbanwa.', vi: 'Chào buổi tối.' },
 ];
-const SKY = ['Trời đang buổi sáng', 'Mặt trời đang đứng bóng', 'Mặt trời sắp lặn', 'Trời đã tối'];
-const WHY = ['おはようございます chỉ dùng buổi sáng.', 'こんにちは dùng khoảng từ gần trưa đến chiều.', 'こんばんは dùng khi trời bắt đầu tối.'];
+const SKY = ['Đang là buổi sáng', 'Mặt trời đã lên đỉnh đầu', 'Trời sắp tối, đèn đã lên', 'Trời đã tối'];
+const WHY = ['おはようございます chỉ dùng buổi sáng.', 'こんにちは dùng ban ngày, khi trời còn sáng.', 'こんばんは dùng khi trời bắt đầu tối.'];
 
 /** Câu chào đúng với giờ hiện tại trong game. */
 export const greeting = (t: Talk): Line => GREET[Math.min(t.period, 2)];

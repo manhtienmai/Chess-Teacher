@@ -162,13 +162,13 @@ export abstract class Region {
     const c = document.createElement('canvas');
     c.width = c.height = 64;
     const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    for (let i = 0; i <= 16; i++) { const t = i / 16; g.addColorStop(t, `rgba(255,255,255,${(Math.exp(-t * 6.5) * (1 - t) * (1 - t * 0.2)).toFixed(4)})`); } // lõi nóng rồi tắt rất nhanh, đuôi dài mờ dần
     x.fillStyle = g; x.fillRect(0, 0, 64, 64);
     return (this.pointTex = new THREE.CanvasTexture(c));
   }
 
   /** Quầng sáng ấm quanh đèn ban đêm. Màu mặc định là vàng cam của giấy dầu. */
-  protected glows(lamps: { p: THREE.Vector3; r: number }[], color: THREE.ColorRepresentation = '#ff9e47', power = 0.62) {
+  protected glows(lamps: { p: THREE.Vector3; r: number }[], color: THREE.ColorRepresentation = '#ffb25e', power = 0.8) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => l.p.toArray()), 3));
     g.setAttribute('aSize', new THREE.Float32BufferAttribute(lamps.map((l) => l.r), 1));
@@ -246,14 +246,43 @@ export abstract class Region {
     return rise > 0.95 || rise < -2.2;
   }
 
-  /** Khoảng cách camera tối đa trước khi đâm vào nhà. */
+  /**
+   * Khoảng cách camera tối đa trước khi đâm vào nhà. Được phép sửa `origin` và `dir` tại chỗ để uốn khung hình:
+   * gặp tường thì dừng lại phía trước; tường thấp ở quá sát lưng thì nâng camera nhìn qua đầu tường.
+   */
   cameraRoom(origin: THREE.Vector3, dir: THREE.Vector3, want: number): number {
-    const steps = 18;
-    for (let i = 2; i <= steps; i++) {
-      const t = (want * i) / steps, x = origin.x + dir.x * t, y = origin.y + dir.y * t, z = origin.z + dir.z * t;
-      if (this.colliders.some((c) => (c.level ?? 0) === this.level && c.h > origin.y + 1 && y < c.h && x > c.x0 - 0.35 && x < c.x1 + 0.35 && z > c.z0 - 0.35 && z < c.z1 + 0.35)) return Math.max(0.6, (want * (i - 1)) / steps);
+    const steps = 24, M = 0.4;
+    for (let i = 1; i <= steps; i++) {
+      const t = (want * i) / steps, x = origin.x + dir.x * t, z = origin.z + dir.z * t;
+      for (const c of this.colliders) {
+        if (x < c.x0 - M || x > c.x1 + M || z < c.z0 - M || z > c.z1 + M || (c.level ?? 0) !== this.level || origin.y + dir.y * t > c.h + 0.3) continue;
+        const low = c.h < origin.y + 1;
+        if (low && (c.h < origin.y - 0.15 || Math.max(c.x1 - c.x0, c.z1 - c.z0) < 2.4)) continue; // ghế, quầy, đồ vật nhỏ: không che được người
+        const over = (c.h + 0.9 - origin.y) / t - 0.75 / want; // đủ cao để thấy người từ thắt lưng trở lên
+        if (t < 2 && c.h < origin.y + 1.7 && over < 0.85) { dir.y = Math.max(dir.y, over); continue; }
+        if (i === 1 && low) continue;
+        return Math.max(0.6, (want * (i - 1)) / steps);
+      }
     }
     return want;
+  }
+
+  /** Góc cần lách sang để cột đèn, thân cây, người đứng yên không chắn giữa camera và nhân vật. `was`: góc đang lách, để không đổi bên liên tục. */
+  sidestep(origin: THREE.Vector3, dir: THREE.Vector3, room: number, was = 0): number {
+    const flat = Math.hypot(dir.x, dir.z);
+    if (flat < 0.4) return 0;
+    const ux = dir.x / flat, uz = dir.z / flat;
+    let out = 0;
+    for (const p of this.posts) {
+      if (p.r > 0.6 || (p.level ?? 0) !== this.level) continue;
+      const dx = p.x - origin.x, dz = p.z - origin.z, along = dx * ux + dz * uz;
+      if (along < 0.75 || along > room * flat + 0.4) continue;
+      const side = dx * uz - dz * ux, need = p.r + 0.4;
+      if (Math.abs(side) >= need) continue;
+      const away = Math.abs(side) < 0.12 && was ? Math.sign(was) : side > 0 ? -1 : 1, turn = Math.min(0.7, Math.atan((need - side * -away) / along));
+      if (turn > Math.abs(out)) out = away * turn;
+    }
+    return out;
   }
 
   nearest(p: { x: number; z: number }): Spot | null {
@@ -266,6 +295,25 @@ export abstract class Region {
       if (w < bd) { bd = w; best = s; }
     }
     return best;
+  }
+
+  /** Bước đầu tiên để tới `to`: chính nó, hoặc thang máy, thuyền, lối đi phải qua trước. */
+  route(from: { x: number; z: number }, to: Spot): Spot { return this.routeTo(from, to).first; }
+  /** Quãng đường tới `to`, tính cả thang máy và thuyền. */
+  distance(from: { x: number; z: number }, to: Spot): number { return this.routeTo(from, to).cost; }
+  private routeTo(from: { x: number; z: number }, to: Spot): { first: Spot; cost: number } {
+    const far = (a: { x: number; z: number }, la: number, s: Spot) => (la === (s.level ?? 0) ? Math.hypot(a.x - s.x, a.z - s.z) : Infinity);
+    const doors = this.spots.flatMap((s) => { const end = s.kind === 'gate' ? this.gates.get(s.id)?.to : s.kind === 'ride' ? this.rides.get(s.id)?.end : null; return end ? [{ s, end, cost: Infinity, first: s, done: false }] : []; });
+    for (const d of doors) d.cost = far(from, this.level, d.s) + 12;
+    let best = { first: to, cost: far(from, this.level, to) };
+    for (;;) {
+      const d = doors.filter((q) => !q.done && q.cost < best.cost).sort((a, b) => a.cost - b.cost)[0];
+      if (!d) return best;
+      d.done = true;
+      const l = d.end.level ?? 0, last = d.cost + far(d.end, l, to);
+      if (last < best.cost) best = { first: d.first, cost: last };
+      for (const q of doors) { const c = d.cost + far(d.end, l, q.s) + 12; if (!q.done && c < q.cost) { q.cost = c; q.first = d.first; } }
+    }
   }
 
   /** `player`: vị trí người chơi. `focus`: tâm vùng cần bóng đổ. `eye`: vị trí camera. */

@@ -12,6 +12,8 @@ export class Input {
   private pinch = 0;
   onKey: (code: string) => void = () => {};
   onTap: () => void = () => {};
+  /** Có đang đi lại được không. Nếu không, nửa trái màn hình cảm ứng cũng dùng để xoay. */
+  walking: () => boolean = () => true;
 
   constructor(canvas: HTMLElement, private base: HTMLElement, private knob: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -27,7 +29,7 @@ export class Input {
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
       this.onTap();
-      if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.35 && this.stick.id < 0) {
+      if (e.pointerType === 'touch' && this.walking() && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.35 && this.stick.id < 0) {
         this.stick = { x: 0, y: 0, id: e.pointerId, ox: e.clientX, oy: e.clientY };
         base.style.left = `${e.clientX}px`; base.style.top = `${e.clientY}px`;
         base.classList.add('on');

@@ -16,8 +16,9 @@ const overlay = (m: THREE.Mesh | THREE.Points, order: number) => { m.renderOrder
  * Cho vật ở rất xa: dùng pháp tuyến có sẵn thay vì `flatShading`, vì đạo hàm màn hình trên những tam giác nhỏ hơn
  * một điểm ảnh có thể cho ra NaN (chấm đen nhấp nháy trên cầu).
  */
-export function steady(root: THREE.Object3D) {
+export function steady(root: THREE.Object3D, night?: { value: number }) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  if (night) { m.customProgramCacheKey = () => 'fuji-dusky'; m.onBeforeCompile = (s) => { s.uniforms.uNight = night; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=mix(vec3(1.),vec3(.26,.31,.56),uNight);'); }; } // đảo xa về đêm chìm vào màu bờ bên kia
   root.traverse((o) => { if (o instanceof THREE.Mesh && o.material === solidMaterial) o.material = m; });
 }
 
@@ -61,9 +62,10 @@ export class Swans {
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private one = new THREE.Vector3(1, 1, 1); private p = new THREE.Vector3();
   private out = 1; private pinkAt = new THREE.Vector3(); private pinkYaw = 0;
   constructor() {
-    const make = (c: string, s: string, n: number) => { const k = new Kit(); swanBoat(k, c, s); const g = (k.finish().children[0] as THREE.Mesh).geometry, m = new THREE.InstancedMesh(g, skin, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); return m; }, skin = lampLit();
+    const make = (c: string, s: string, n: number) => { const k = new Kit(); swanBoat(k, c, s); const g = (k.finish().children[0] as THREE.Mesh).geometry, m = new THREE.InstancedMesh(g, skin, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.name = 'thiên nga'; this.group.add(m); return m; }, skin = lampLit();
     this.white = make('#fbf8f1', '#dde3e8', SWANS); this.pink = make('#f6bccb', '#e9a0b4', 1);
     const { tee } = SWAN_DOCK; for (let i = 0; i <= SWANS; i++) this.berths.push({ x: lerp(tee.x0 + 1.7, tee.x1 - 1.7, i / SWANS), z: tee.z0 - 2, yaw: 0.62 });
+    this.white.frustumCulled = true; this.white.boundingSphere = new THREE.Sphere(new THREE.Vector3((tee.x0 + tee.x1) / 2, 1, tee.z0 - 2), (tee.x1 - tee.x0) / 2 + 2.5);
     this.update(0, 0, false);
   }
   update(dt: number, t: number, night: boolean) {
@@ -76,7 +78,7 @@ export class Swans {
     for (const b of this.berths) if (b !== home) set(this.white, w++, b.x, b.z, b.yaw, w);
     // Vòng bơi ngoài rặng anh đào; lúc về thì lướt chậm vào đúng chỗ trống trong hàng
     this.out = clamp(this.out + (night ? -dt : dt) / 14, 0, 1);
-    const k = this.out * this.out * (3 - 2 * this.out), a = t * 0.042 + 1.2, x = lerp(home.x, -78 + Math.cos(a) * 19, k), z = lerp(home.z, -40 + Math.sin(a) * 11, k), dx = x - this.pinkAt.x, dz = z - this.pinkAt.z;
+    const k = this.out * this.out * (3 - 2 * this.out), a = t * 0.042 + 1.2, x = lerp(home.x, -83 + Math.cos(a) * 17, k), z = lerp(home.z, -40 + Math.sin(a) * 11, k), dx = x - this.pinkAt.x, dz = z - this.pinkAt.z;
     if (dt > 0 && dx * dx + dz * dz > 1e-6) this.pinkYaw = turn(this.pinkYaw, k > 0.02 ? Math.atan2(dx, dz) : home.yaw, damp(1.5, dt)); else if (dt === 0) this.pinkYaw = Math.atan2(-Math.sin(a) * 19, Math.cos(a) * 11);
     if (k < 0.04) this.pinkYaw = turn(this.pinkYaw, home.yaw, damp(1.2, dt));
     this.pinkAt.set(x, 0, z); set(this.pink, 0, x, z, this.pinkYaw, 9, 1.2);
@@ -114,6 +116,51 @@ export class Wake {
     this.fresh = false; this.last.copy(this.now);
     if (v > 40) this.amount.value = 0; else this.amount.value += (clamp(v / 7, 0, 1) - this.amount.value) * damp(1.6, dt);
     this.mesh.visible = this.amount.value > 0.01;
+  }
+}
+
+/**
+ * Vệt nước thuyền để lại trên mặt hồ: hai mép sóng loe dần, bóng núi vỡ thành những nét ngang rồi chừng ba mươi giây sau
+ * lành lại. Dải lưới nối các vị trí thuyền đã đi qua, tính theo toạ độ thế giới nên không chạy theo thuyền.
+ */
+export class Trail {
+  readonly mesh: THREE.Mesh;
+  private static readonly N = 76; private static readonly LIFE = 32;
+  private marks: { x: number; z: number; dx: number; dz: number; t: number }[] = []; private clock = 0; private next = 0; private last = new THREE.Vector3(NaN); private now = new THREE.Vector3();
+  private pos: THREE.BufferAttribute; private info: THREE.BufferAttribute;
+  constructor(sky: Sky, private half = 2.2) {
+    const { N } = Trail, cols = 7, g = new THREE.BufferGeometry(), idx: number[] = [];
+    this.pos = new THREE.BufferAttribute(new Float32Array(N * cols * 3), 3); this.info = new THREE.BufferAttribute(new Float32Array(N * cols * 2), 2); this.pos.setUsage(THREE.DynamicDrawUsage); this.info.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < N - 1; i++) for (let j = 0; j < cols - 1; j++) { const a = i * cols + j, b = a + cols; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+    g.setAttribute('position', this.pos); g.setAttribute('aInfo', this.info); g.setIndex(idx);
+    this.mesh = overlay(new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: sky.uniforms(),
+      vertexShader: 'attribute vec2 aInfo; varying vec2 vI; varying vec2 vW; void main(){ vI=aInfo; vW=position.xz; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }',
+      fragmentShader: `varying vec2 vI,vW; uniform float uTime,uNight; uniform vec3 uTop,uMid,uLow; ${NOISE}
+        void main(){
+          float x=abs(vI.x), age=vI.y, live=1.-age; if(live<=0.) discard;
+          float dash=n(vec2(vW.x*.32+uTime*.3,vW.y*1.9-uTime*.12))*.62+n(vec2(vW.x*1.1-uTime*.5,vW.y*4.6))*.38; // nét ngang như sóng trong tranh khắc gỗ
+          float body=smoothstep(.40+age*.36,.52+age*.36,dash)*smoothstep(1.,.72,x)*(.25+.75*live);
+          float crest=n(vec2(vW.x*.55+vW.y*.4,vW.y*.55-vW.x*.4)+uTime*.35)*.6+n(vW*1.7-uTime*.5)*.4, arm=smoothstep(.26,.0,abs(x-.80+.16*(crest-.5)))*smoothstep(.46+age*.3,.66+age*.3,crest)*live*live*1.1; // ngọn sóng đứt quãng, càng xa thuyền càng thưa
+          float churn=smoothstep(.34,.0,x)*smoothstep(.2,.0,age)*smoothstep(.4,.7,n(vW*vec2(1.6,2.4)+uTime));
+          vec3 water=mix(uTop,uMid,.55+.35*sin(vW.y*1.3)*.5); vec3 foam=mix(vec3(.97,.98,1.),uLow,.3)*mix(1.,.45,uNight);
+          float a=clamp(body*.72+arm*.75+churn,0.,.86)*smoothstep(0.,.02,age); gl_FragColor=vec4(mix(water*mix(1.,.9,uNight),foam,clamp(arm+churn+.12,0.,1.)),a); if(a<.01) discard;
+          #include <colorspace_fragment>
+        }`,
+    })), 3) as THREE.Mesh;
+    this.mesh.visible = false;
+  }
+  update(dt: number, boat: THREE.Object3D, stern: number) {
+    this.clock += dt; boat.updateMatrixWorld(); this.now.set(0, 0, stern).applyMatrix4(boat.matrixWorld);
+    const { N, LIFE } = Trail, step = this.now.distanceTo(this.last); if (!(step < 30)) { this.marks.length = 0; this.last.copy(this.now); } // lên bến, đổi chỗ: bỏ vệt cũ
+    else if (step > 0.4 && this.clock >= this.next) { const l = step, dx = (this.now.x - this.last.x) / l, dz = (this.now.z - this.last.z) / l; this.marks.unshift({ x: this.now.x, z: this.now.z, dx, dz, t: this.clock }); this.last.copy(this.now); this.next = this.clock + LIFE / (N - 2); }
+    while (this.marks.length && (this.marks.length > N - 1 || this.clock - this.marks[this.marks.length - 1].t > LIFE)) this.marks.pop();
+    this.mesh.visible = this.marks.length > 1; if (!this.mesh.visible) return;
+    for (let i = 0; i < N; i++) {
+      const m = i === 0 ? { ...this.marks[0], x: this.now.x, z: this.now.z, t: this.clock } : this.marks[Math.min(i - 1, this.marks.length - 1)], age = (this.clock - m.t) / LIFE, w = this.half + Math.pow(age * LIFE, 0.85) * 0.95;
+      for (let j = 0; j < 7; j++) { const u = (j / 6) * 2 - 1; this.pos.setXYZ(i * 7 + j, m.x - m.dz * u * w, 0.03, m.z + m.dx * u * w); this.info.setXY(i * 7 + j, u, age); }
+    }
+    this.pos.needsUpdate = this.info.needsUpdate = true;
   }
 }
 

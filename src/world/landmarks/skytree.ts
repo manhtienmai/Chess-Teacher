@@ -643,6 +643,8 @@ export interface SkytreeOptions {
   plaza?: boolean;
   /** Khoảng cách đổi sang bản xa, mét. */
   swap?: number;
+  /** Cọc đèn thấp quanh mép quảng trường (toạ độ cục bộ): trả về false để bỏ những cọc vướng đồ của vùng. */
+  bollard?: (x: number, z: number) => boolean;
 }
 
 /**
@@ -657,11 +659,13 @@ export class Skytree {
   haze: [number, number] = [2600, 0.6];
   /** Giây giữa hai lần vệt sáng chạy quanh đài. */
   lapEvery = 7;
+  /** Hai mức chi tiết của thân tháp (chỉ có ở bản 'near'); vùng có thể đổi khoảng cách chuyển mức. */
+  readonly lod: THREE.LOD | null = null;
   private current: SkytreeScheme;
   private lap = 0;
   private readonly uniforms: Record<string, THREE.IUniform>;
 
-  constructor(private sky: Sky, { detail = 'near', scheme = 'iki', town: shops = true, plaza: square = detail === 'near', swap = 760 }: SkytreeOptions = {}) {
+  constructor(private sky: Sky, { detail = 'near', scheme = 'iki', town: shops = true, plaza: square = detail === 'near', swap = 760, bollard = () => true }: SkytreeOptions = {}) {
     this.current = scheme;
     const one = this.weight(scheme);
     this.uniforms = {
@@ -675,9 +679,10 @@ export class Skytree {
       lod.addLevel(this.near(steel), 0);
       lod.addLevel(far, swap, 0.04);
       this.group.add(lod);
+      this.lod = lod;
     } else this.group.add(far);
     if (shops) { const m = new Mesher(); town(m, detail === 'near'); const t = m.mesh(steel, detail === 'near'); t.name = 'town'; this.group.add(t); }
-    if (square) this.square(steel, detail === 'near');
+    if (square) this.square(steel, detail === 'near', bollard);
     this.group.add(lamps(this.uniforms));
   }
 
@@ -707,7 +712,7 @@ export class Skytree {
   }
 
   /** Quảng trường: nền đá, sảnh kính, bồn cây kèm ghế, cọc đèn. */
-  private square(steel: THREE.Material, near: boolean) {
+  private square(steel: THREE.Material, near: boolean, bollard: (x: number, z: number) => boolean) {
     const m = new Mesher();
     plaza(m, near);
     if (near) {
@@ -731,7 +736,7 @@ export class Skytree {
       // Ba bồn cây cong giữa quảng trường và ba bồn sau chân tháp
       for (const a of [-0.62, 0.62, 2.1, -2.1]) this.planter(m, k, a, 38.5);
       for (const a of [-1.047, 1.047]) this.planter(m, k, a, 52);
-      for (let i = 0; i < 14; i++) { const a = -1.2 + (i / 13) * 2.4, R = plazaR(a) - 2.2, p = polar(a, R, 0); if (Math.abs(p.x) < 5) continue; k.cyl('#5b666e', 0.1, 0.12, 0.92, p.x, 0.05, p.z, 8); k.put(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 8), '#ffe3b0', p.x, 1.05, p.z, 0, 0, 0, 1, 1, 1, true); k.cyl('#5b666e', 0.12, 0.12, 0.06, p.x, 1.13, p.z, 8); k.lamp(p.x, 1.1, p.z, 2.2); }
+      for (let i = 0; i < 14; i++) { const a = -1.2 + (i / 13) * 2.4, R = plazaR(a) - 2.2, p = polar(a, R, 0); if (Math.abs(p.x) < 5 || !bollard(p.x, p.z)) continue; k.cyl('#5b666e', 0.1, 0.12, 0.92, p.x, 0.05, p.z, 8); k.put(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 8), '#ffe3b0', p.x, 1.05, p.z, 0, 0, 0, 1, 1, 1, true); k.cyl('#5b666e', 0.12, 0.12, 0.06, p.x, 1.13, p.z, 8); k.lamp(p.x, 1.1, p.z, 2.2); }
       this.group.add(k.finish());
     }
     const mesh = m.mesh(steel, true);
@@ -791,7 +796,7 @@ export class Skytree {
   /** Trụ tròn chặn người chơi (chân tháp, sảnh) theo toạ độ thế giới: dùng với `Region.addPost`. */
   posts(): { x: number; z: number; r: number }[] {
     const out: { p: Vec; r: number }[] = [{ p: new THREE.Vector3(), r: LOBBY.r + 0.4 }];
-    for (let k = 0; k < CHORDS; k++) if (!underArch(k, 0, 'chord')) out.push({ p: node(k, 0), r: chordRadius(k, 0) + (k % 8 === 0 || k % 8 === 1 || k % 8 === 7 ? 0.95 : 0.2) });
+    for (let k = 0; k < CHORDS; k++) if (!underArch(k, 0, 'chord')) out.push({ p: node(k, 0), r: chordRadius(k, 0) + ([0, 1, 7].includes(k % 8) ? 0.95 : k % 8 === 2 || k % 8 === 6 ? 1.25 : 0.2) }); // chân vòm cửa còn đỡ thêm một ống giằng lớn
     for (let c = 0; c < 3; c++) out.push({ p: polar(c * (TAU / 3) - Math.PI / 3, 29.4, 0), r: 1.95 });
     this.group.updateWorldMatrix(true, false);
     return out.map(({ p, r }) => { p.applyMatrix4(this.group.matrixWorld); return { x: p.x, z: p.z, r }; });
@@ -843,11 +848,11 @@ export interface DeckOptions {
 }
 /** Thắng cảnh nhìn thấy từ tầng 350, phương vị thật. */
 export const SKY_MARKS: Mark[] = [
-  { bearing: 351, ja: '日光連山', romaji: 'Nikkō' }, { bearing: 25, ja: '筑波山', romaji: 'Tsukuba-san' }, { bearing: 52, ja: '荒川', romaji: 'Arakawa' },
+  { bearing: 351, ja: '日光連山', romaji: 'Nikkō' }, { bearing: 25, ja: '筑波山', romaji: 'Tsukubasan' }, { bearing: 52, ja: '荒川', romaji: 'Arakawa' },
   { bearing: 77, ja: '成田', romaji: 'Narita' }, { bearing: 102, ja: '千葉', romaji: 'Chiba' }, { bearing: 141, ja: '房総半島', romaji: 'Bōsō' }, { bearing: 172, ja: '東京湾', romaji: 'Tōkyō-wan' },
   { bearing: 199, ja: 'お台場', romaji: 'Odaiba' }, { bearing: 213, ja: '両国', romaji: 'Ryōgoku' }, { bearing: 226, ja: '東京タワー', romaji: 'Tōkyō Tawā' }, { bearing: 236, ja: '東京駅', romaji: 'Tōkyō-eki' },
-  { bearing: 249, ja: '富士山', romaji: 'Fuji-san' }, { bearing: 259, ja: '新宿', romaji: 'Shinjuku' }, { bearing: 270, ja: '隅田川', romaji: 'Sumida-gawa' }, { bearing: 281, ja: '上野', romaji: 'Ueno' },
-  { bearing: 296, ja: '浅草寺', romaji: 'Sensō-ji' }, { bearing: 333, ja: '桜橋', romaji: 'Sakura-bashi' },
+  { bearing: 249, ja: '富士山', romaji: 'Fujisan' }, { bearing: 259, ja: '新宿', romaji: 'Shinjuku' }, { bearing: 270, ja: '隅田川', romaji: 'Sumidagawa' }, { bearing: 281, ja: '上野', romaji: 'Ueno' },
+  { bearing: 296, ja: '浅草寺', romaji: 'Sensō-ji' }, { bearing: 333, ja: '桜橋', romaji: 'Sakurabashi' },
 ];
 
 /** Kính gần như vô hình: chỉ ánh viền rất nhẹ khi nhìn xiên và chút phản chiếu đèn sàn về đêm. */
@@ -1038,7 +1043,7 @@ export function temboInterior(sky: Sky, { x = 0, z = 0, y = 0, level = 1, north 
   // Ghế gỗ cong nhìn ra cửa sổ
   for (let i = 0; i < 8; i++) {
     const mid = face(i * 45 + 22.5 + (i % 2 ? 6 : -6));
-    for (let j = -2; j <= 2; j++) { const a = mid + j * 0.062, p = polar(a, 17, 0); for (let s = 0; s < 3; s++) { const q = polar(a, 16.78 + s * 0.22, 0); k.box(s % 2 ? '#a87450' : '#b5805a', 1.05, 0.06, 0.19, q.x, 0.42, q.z, a); } if (j % 2 === 0) k.box('#3f474e', 0.08, 0.42, 0.52, p.x, 0, p.z, a); if (j % 2 === 0) posts.push({ x: x + p.x, z: z + p.z, r: 0.42, level }); }
+    for (let j = -2; j <= 2; j++) { const a = mid + j * 0.062, p = polar(a, 17, 0); posts.push({ x: x + p.x, z: z + p.z, r: 0.46, level }); for (let s = 0; s < 3; s++) { const q = polar(a, 16.78 + s * 0.22, 0); k.box(s % 2 ? '#a87450' : '#b5805a', 1.05, 0.06, 0.19, q.x, 0.42, q.z, a); } if (j % 2 === 0) k.box('#3f474e', 0.08, 0.42, 0.52, p.x, 0, p.z, a); }
   }
   // Ống nhòm: bệ, cổ xoay, thân đôi
   for (let i = 0; i < 8; i++) {
@@ -1058,7 +1063,7 @@ export function temboInterior(sky: Sky, { x = 0, z = 0, y = 0, level = 1, north 
     k.at(p.x, 0, p.z, a, () => { k.boxr('#39434b', 2.4, 0.66, 0.05, 0, 1.14, 0.03, 0.95 - Math.PI * 0, 0, 0); });
   }
   const screen = board.paint([0, 270, 1500, 500], goldScreen);
-  const floorSign = board.paint([0, 780, 640, 240], (c, w, h) => { c.fillStyle = '#1f4468'; c.fillRect(0, 0, w, h); write(c, '350', w * 0.29, h * 0.52, 168, '#ffffff', 'display'); write(c, '天望デッキ', w * 0.76, h * 0.34, 46, '#ffffff'); write(c, 'フロア 350', w * 0.76, h * 0.58, 30, '#bfe0f2'); write(c, '海抜 三百五十メートル', w * 0.76, h * 0.77, 19, '#ffd98a'); });
+  const floorSign = board.paint([0, 780, 640, 240], (c, w, h) => { c.fillStyle = '#1f4468'; c.fillRect(0, 0, w, h); write(c, '350', w * 0.29, h * 0.52, 168, '#ffffff', 'display'); write(c, '天望デッキ', w * 0.76, h * 0.34, 46, '#ffffff'); write(c, 'フロア 350', w * 0.76, h * 0.58, 30, '#bfe0f2'); write(c, '地上 三百五十メートル', w * 0.76, h * 0.77, 19, '#ffd98a'); });
   const liftSign = board.paint([650, 780, 640, 116], (c, w, h) => { c.fillStyle = '#f4f7f8'; c.fillRect(0, 0, w, h); write(c, 'エレベーター', w * 0.4, h * 0.38, 50, '#1f4468'); write(c, 'erebētā', w * 0.4, h * 0.8, 24, '#5c7486'); write(c, '↓ 1F', w * 0.85, h * 0.52, 46, '#c8402f'); });
   const upSign = board.paint([650, 904, 640, 116], (c, w, h) => { c.fillStyle = '#5b3a94'; c.fillRect(0, 0, w, h); write(c, '天望回廊', w * 0.4, h * 0.38, 50, '#ffffff'); write(c, 'Tenbō Kairō', w * 0.4, h * 0.8, 24, '#dccaf2'); write(c, '↑ 450', w * 0.84, h * 0.52, 46, '#ffd98a'); });
   for (let i = 0; i < 4; i++) {

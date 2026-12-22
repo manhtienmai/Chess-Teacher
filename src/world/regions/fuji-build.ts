@@ -4,7 +4,8 @@ import { FONT, canvasTexture, textSign, type Color, type Kit } from '../kit';
 import * as P from '../props';
 import * as T from '../temple-kit';
 import { rock } from './fuji-flora';
-import { BOAT_DOCK, CAFE, CLEARING, GATE, HOKORA_AT, PIER, PLATFORM, PLAZA_Y, RAIL_Z, RYOKAN, SWAN_DOCK, TRAIL_STEPS, TUNNEL_X, gardenWalk, height, sakuraWalk, shore } from './fuji-layout';
+import { nobori } from './fuji-hanami';
+import { BEND, BOAT_DOCK, BONBORI, CAFE, CLEARING, GATE, HOKORA_AT, LOOKOUT, PIER, PLATFORM, PLAZA_Y, RAIL_Z, RYOKAN, STAIR, SWAN_DOCK, TRAIL_STEPS, TUNNEL_X, WINDOWS, gardenWalk, height, railZ, sakuraWalk, shore } from './fuji-layout';
 
 /* Công trình ven hồ. Mỗi hàm vẽ thẳng vào toạ độ thế giới, trừ khi có ghi chú khác. */
 const DARK = '#2c2726', BEAM = '#4d3528', WOOD = '#7a583e', WOOD_L = '#a7825f', PLASTER = '#f1e6d0', RED = '#c93a22', IRON = '#3f444c', STONE = '#a7a298', STONE_D = '#86827a', WHITE = '#f5f1e8';
@@ -28,12 +29,18 @@ function skirtRoof(k: Kit, w: number, reach: number, y: number, z: number, a: Co
   for (let i = 0; i < n; i++) k.boxr(i % 2 ? a : b, w / n, 0.13, reach, -w / 2 + ((i + 0.5) * w) / n, y, z + reach * 0.46, pitch);
   k.boxr(BEAM, w, 0.1, 0.08, 0, y - Math.sin(pitch) * reach * 0.5 - 0.02, z + reach * 0.92, pitch);
 }
+const FLAT = new THREE.PlaneGeometry(1, 1);
+/** Nan cửa dẹt: chỉ một mặt trước, vì ba mặt kia không bao giờ thấy. */
+const slat = (k: Kit, c: Color, w: number, h: number, x: number, y: number, z: number) => k.put(FLAT, c, x, y + h / 2, z, 0, 0, 0, w, h, 1);
+/** Song lan can vuông, bỏ hai đầu. */
+const BALUSTER = new THREE.CylinderGeometry(0.707, 0.707, 1, 4, 1, true).rotateY(Math.PI / 4);
+const baluster = (k: Kit, c: Color, t: number, h: number, x: number, y: number, z: number) => k.put(BALUSTER, c, x, y + h / 2, z, 0, 0, 0, t, h, t);
 /** Cửa giấy sáng đèn sau nan gỗ. `lit` = false: phòng tối. */
 function shoji(k: Kit, w: number, h: number, x: number, y: number, z: number, bars = 4, rows = 2, lit = true, frame: Color = BEAM) {
   // Mỗi khung giấy một sắc đèn, dãy cửa sổ đêm không đều tăm tắp
   if (lit) k.lit(LAMP[Math.abs(Math.round(x * 7.3 + y * 5.1 + w * 3)) % LAMP.length], w, h, 0.05, x, y, z); else k.box('#6f7683', w, h, 0.05, x, y, z);
-  for (let i = 0; i <= bars; i++) k.box(frame, 0.05, h, 0.09, x - w / 2 + (w * i) / bars, y, z + 0.04);
-  for (let i = 0; i <= rows; i++) k.box(frame, w + 0.05, 0.05, 0.085, x, y + ((h - 0.05) * i) / rows, z + 0.04);
+  for (let i = 0; i <= bars; i++) slat(k, frame, 0.05, h, x - w / 2 + (w * i) / bars, y, z + 0.075);
+  for (let i = 0; i <= rows; i++) slat(k, frame, w + 0.05, 0.05, x, y + ((h - 0.05) * i) / rows, z + 0.08);
 }
 /** Cột cầu cắm xuống lòng hồ. */
 const pile = (k: Kit, x: number, z: number, top: number, r = 0.1, c: Color = '#6a5645') => { k.cyl(c, r, r * 1.08, top + 3.2, x, -3.2, z, 8); k.cyl('#4b3d33', r * 1.05, r * 1.1, 0.5, x, -0.32, z, 8); k.cyl('#8a745c', r * 0.8, r * 1.02, 0.05, x, top, z, 8); };
@@ -109,7 +116,7 @@ export function station(k: Kit) {
     for (const s of [-1, 1]) { for (const z of [-f, -f / 3, f / 3, f]) k.box(BEAM, 0.12, H, 0.15, s * (w / 2 + 0.02), 0.3, z); for (const y of [1.2, 3.18]) { k.box(BEAM, w + 0.1, 0.14, 0.13, 0, y, s * (f + 0.03)); k.box(BEAM, 0.13, 0.14, d, s * (w / 2 + 0.03), y, 0); } }
     for (const i of [0, 1, 2, 5, 6, 7]) { const x = -w / 2 + (w * (i + 0.5)) / 8; for (const s of [-1, 1]) k.at(0, 0, 0, s > 0 ? 0 : Math.PI, () => shoji(k, 1.42, 1.62, x, 1.36, f + 0.03, 2, 3)); }
     // Lối vào giữa, mái đón có đầu hồi và đồng hồ
-    k.lit('#ffdf9e', 3.0, 2.35, 0.06, 0, 0.34, f + 0.03); for (let i = 0; i <= 4; i++) k.box(BEAM, 0.08, 2.4, 0.12, -1.5 + i * 0.75, 0.32, f + 0.06); k.box(BEAM, 3.2, 0.14, 0.14, 0, 2.68, f + 0.06); k.box(BEAM, 3.0, 0.07, 0.1, 0, 1.42, f + 0.07);
+    k.box(BEAM, 3.0, 2.35, 0.04, 0, 0.34, f + 0.02); glowPane(k, 3.0, 2.35, 0, 0.34, f + 0.05, '#eebf84', '#a87340'); for (let i = 0; i <= 4; i++) k.box(BEAM, 0.08, 2.4, 0.12, -1.5 + i * 0.75, 0.32, f + 0.06); k.box(BEAM, 3.2, 0.14, 0.14, 0, 2.68, f + 0.06); k.box(BEAM, 3.0, 0.07, 0.1, 0, 1.42, f + 0.07);
     for (const s of [-1, 1]) { k.box('#8c877d', 0.5, 0.5, 0.5, s * 2.15, 0, f + 1.75); k.box(BEAM, 0.2, 2.6, 0.2, s * 2.15, 0.5, f + 1.75); k.boxr(BEAM, 0.1, 0.8, 0.1, s * 1.85, 2.75, f + 1.75, 0, 0, s * 0.7); }
     k.box(BEAM, 4.9, 0.2, 0.2, 0, 3.02, f + 1.75); k.box('#8c877d', 5, 0.14, 2.3, 0, 0, f + 1.1);
     k.at(0, 0, f + 0.95, Math.PI / 2, () => k.roof(3.9, 5.7, 1.75, 3.1, { a: '#7f473a', b: '#6e3c32', lift: 0.05, sag: 0.08, gable: null }));
@@ -126,7 +133,7 @@ export function station(k: Kit) {
   k.box('#b5b0a5', L, h + 0.4, D, cx, Y - 0.4, (PLATFORM.z0 + PLATFORM.z1) / 2); k.box('#cfcabf', L, 0.04, D - 0.7, cx, PLATFORM.y - 0.015, PLATFORM.z0 + D / 2 - 0.25); k.box('#e6bf3c', L, 0.03, 0.34, cx, PLATFORM.y, PLATFORM.z1 - 0.72); k.box('#8f8a80', L, 0.16, 0.24, cx, PLATFORM.y - 0.14, PLATFORM.z1 - 0.06);
   for (let i = 0; i < 3; i++) k.box('#c0bbb0', PLATFORM.stepX * 2, h * ((i + 1) / 4), 0.42, 0, Y, PLATFORM.z0 - 1.05 + i * 0.36);
   // Hàng rào gỗ thấp giữa quảng trường và sân ga
-  const fence = (x0: number, x1: number) => { const n = Math.round((x1 - x0) / 0.42); for (let i = 0; i <= n; i++) k.box(i % 4 ? WHITE : '#d9d2c4', 0.09, 0.95, 0.06, lerp(x0, x1, i / n), PLATFORM.y - 0.05, PLATFORM.z0 + 0.12); for (const y of [0.3, 0.7]) k.box(WHITE, x1 - x0, 0.08, 0.05, (x0 + x1) / 2, PLATFORM.y + y, PLATFORM.z0 + 0.15); k.block(x1 - x0, 0.9, (x0 + x1) / 2, PLATFORM.z0 - 0.15, 1.2); };
+  const fence = (x0: number, x1: number) => { const n = Math.round((x1 - x0) / 0.42); for (let i = 0; i <= n; i++) baluster(k, i % 4 ? WHITE : '#d9d2c4', 0.08, 0.95, lerp(x0, x1, i / n), PLATFORM.y - 0.05, PLATFORM.z0 + 0.12); for (const y of [0.3, 0.7]) k.box(WHITE, x1 - x0, 0.08, 0.05, (x0 + x1) / 2, PLATFORM.y + y, PLATFORM.z0 + 0.15); k.block(x1 - x0, 0.9, (x0 + x1) / 2, PLATFORM.z0 - 0.15, 1.2); };
   fence(PLATFORM.stepX + 0.2, PLATFORM.x1 - 0.2); fence(PLATFORM.x0 + 0.2, -PLATFORM.stepX - 0.2);
   // Mái che và biển tên ga
   for (const x of [7.4, 12.2, 17, 21.8]) { k.box(BEAM, 0.17, 2.75, 0.17, x, PLATFORM.y, 54.5); k.boxr(BEAM, 0.1, 0.1, 1.5, x, PLATFORM.y + 2.5, 55.1, -0.5); k.block(0.3, 0.3, x, 54.5, 2); }
@@ -146,16 +153,43 @@ function rails(k: Kit) {
   for (const s of [-0.7, 0.7]) { k.box('#c93a22', 0.16, 1.1, 0.16, x0 + 0.6, y + 0.1, RAIL_Z + s); k.rod('#c93a22', 0.06, [x0 + 0.6, y + 1.05, RAIL_Z + s], [x0 - 0.7, y + 0.1, RAIL_Z + s]); }
   for (let i = 0; i < 6; i++) k.box(i % 2 ? '#fbf7ee' : '#c93a22', 0.12, 0.34, 0.36, x0 + 0.68, y + 0.82, RAIL_Z - 0.9 + i * 0.36);
   for (let x = 2; x < TUNNEL_X - 4; x += 27) { k.cyl('#8b8a86', 0.09, 0.12, 6.4, x, y, RAIL_Z + 2.5, 7); k.rod('#8b8a86', 0.04, [x, y + 5.7, RAIL_Z + 2.5], [x, y + 5.9, RAIL_Z - 0.2], 5); if (x + 27 < TUNNEL_X) { rope(k, [x, y + 5.7, RAIL_Z], [x + 27, y + 5.7, RAIL_Z], 0.34, '#9aa3a8', 0.012, 6); } }
-  // Cửa hầm đá, tàu từ lòng đồi chui ra
+  // Cửa hầm đá, tàu từ lòng đồi chui ra. Vách khoét lỗ thật, bên trong là vòm gạch tối dần
   k.at(TUNNEL_X + 0.6, y - 0.4, RAIL_Z, -Math.PI / 2, () => {
-    k.box('#8a857b', 13, 7.6, 1.2, 0, 0, -0.2); k.box('#9d978c', 13.4, 0.5, 1.5, 0, 7.5, -0.2); k.box('#0e0d10', 3.5, 3.3, 0.1, 0, 0.3, 0.42); k.put(new THREE.CylinderGeometry(1.75, 1.75, 0.1, 20, 1, false, -Math.PI / 2, Math.PI), '#0e0d10', 0, 3.6, 0.42, Math.PI / 2);
-    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) k.box(i % 2 ? '#b3ada0' : '#a49e92', 0.55, 0.56, 0.35, s * 2, 0.3 + i * 0.56, 0.45);
-    for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI; k.boxr(i % 2 ? '#b3ada0' : '#a49e92', 0.54, 0.6, 0.35, Math.cos(a) * 2, 3.6 + Math.sin(a) * 2, 0.45, 0, 0, a - Math.PI / 2); }
-    k.block(13, 1.4, 0, -0.2, 8);
+    const W = 1.78, S = 3.5, arch = (R: number, foot: number, n = 18) => [new THREE.Vector2(R, foot), ...Array.from({ length: n + 1 }, (_, i) => { const a = (i / n) * Math.PI; return new THREE.Vector2(Math.cos(a) * R, S + Math.sin(a) * R); }), new THREE.Vector2(-R, foot)];
+    const face = new THREE.Shape([new THREE.Vector2(-6.5, -0.3), new THREE.Vector2(6.5, -0.3), new THREE.Vector2(6.5, 7.6), new THREE.Vector2(-6.5, 7.6)]); face.holes.push(new THREE.Path(arch(W, -0.1)));
+    k.put(new THREE.ExtrudeGeometry(face, { depth: 1.1, bevelEnabled: false }), '#8a857b', 0, 0, -0.7); k.box('#9d978c', 13.4, 0.5, 1.6, 0, 7.5, -0.15); k.box('#7d786f', 13.2, 0.2, 1.4, 0, 7.3, -0.15);
+    for (let j = 0; j < 9; j++) for (let i = 0; i < 9; i++) { const x = -5.8 + i * 1.45 + (j % 2) * 0.7, yy = 0.5 + j * 0.8; if (Math.hypot(x, Math.max(0, yy - S)) < 3.1 || Math.abs(x) > 6 || (i * 7 + j * 5) % 4 === 0) continue; k.box(['#938e84', '#827d74', '#8f897d'][(i + j) % 3], 1.36, 0.72, 0.06, x, yy - 0.36, 0.41); } // đá hộc so le
+    const rim = arch(W, 0), tone = (d: number) => new THREE.Color('#5a5048').multiplyScalar(Math.pow(1 - d, 2.2) * 0.9 + 0.02), pos: number[] = [], col: number[] = [];
+    for (let q = 0; q < 6; q++) for (let i = 0; i < rim.length - 1; i++) { const a = rim[i], b = rim[i + 1], z0 = 0.4 - q * 0.55, z1 = z0 - 0.55, A = [a.x, a.y, z0], B = [b.x, b.y, z0], C = [b.x, b.y, z1], D = [a.x, a.y, z1], c0 = tone(q / 6), c1 = tone((q + 1) / 6); for (const [v, c] of [[A, c0], [C, c1], [D, c1], [A, c0], [B, c0], [C, c1]] as const) { pos.push(...v); col.push(c.r, c.g, c.b); } }
+    const barrel = new THREE.BufferGeometry(); barrel.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); barrel.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); barrel.computeVertexNormals(); k.put(barrel, null); k.box('#020203', 3.8, 5.6, 0.1, 0, 0, -2.95);
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) k.box(i % 2 ? '#b3ada0' : '#a49e92', 0.52, 0.57, 0.3, s * 2.03, 0.1 + i * 0.57, 0.45);
+    for (let i = 0; i <= 13; i++) { const a = (i / 13) * Math.PI, soot = Math.pow(Math.sin(a), 6); k.boxr(new THREE.Color(i % 2 ? '#b3ada0' : '#a49e92').lerp(new THREE.Color('#544c46'), soot * 0.8), 0.5, i === 6 || i === 7 ? 0.72 : 0.58, 0.3, Math.cos(a) * 2.03, S + Math.sin(a) * 2.03, 0.45, 0, 0, a - Math.PI / 2); }
+    for (let i = 0; i < 7; i++) { const u = (i - 3) / 3; k.boxr(['#6b645b', '#5f5850'][i % 2], 0.34, 1.5 - Math.abs(u) * 0.9, 0.03, u * 0.98, 6.15 - Math.abs(u) * 0.35, 0.415, 0, 0, -u * 0.12); } // vệt khói ám trên đỉnh vòm
+    k.at(3.3, 0.4, 1.3, 0, () => { k.cyl(IRON, 0.05, 0.07, 2.5, 0, 0, 0, 7); k.box(DARK, 0.36, 0.82, 0.2, 0, 2.3, 0); k.put(new THREE.SphereGeometry(0.1, 10, 8), '#ff5b46', 0, 2.88, 0.1, 0, 0, 0, 1, 1, 0.5, true); k.put(new THREE.SphereGeometry(0.1, 10, 8), '#2b4c3a', 0, 2.55, 0.1, 0, 0, 0, 1, 1, 0.5); });
+    for (const s of [-1, 1]) k.block(4.6, 1.4, s * 4.1, -0.2, 8);
   });
 }
 
 // ——— Ryokan 湖月館 ———
+/** Bốn mức đèn phòng: [sát trần, sát sàn]. Giấy dán khung nhuộm vàng nghệ, tối dần xuống chiếu. */
+const ROOM: [string, string][] = [['#f0c08a', '#a86f3c'], ['#dba56c', '#8a5a34'], ['#b98350', '#6d4529'], ['#f3cf9e', '#c08a52']];
+/** Tấm sáng chuyển màu từ trên xuống. */
+function glowPane(k: Kit, w: number, h: number, x: number, y: number, z: number, top: string, low: string) {
+  const g = new THREE.PlaneGeometry(w, h, 1, 3).toNonIndexed(), p = g.attributes.position, a = new THREE.Color(low), b = new THREE.Color(top), c = new THREE.Color(), col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) c.copy(a).lerp(b, Math.pow(Math.max(0, p.getY(i) / h + 0.5), 1.2)).toArray(col, i * 3); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); k.put(g, null, x, y + h / 2, z, 0, 0, 0, 1, 1, 1, true);
+}
+/** Một gian phòng nhìn từ ngoài: hai cánh giấy, có gian kéo hé, có bóng khách, lọ hoa, đèn treo. */
+function room(k: Kit, w: number, h: number, x: number, y: number, z: number, r: () => number, lit: boolean) {
+  const [top, low] = ROOM[Math.floor(r() * 4)], ajar = lit && r() < 0.34, half = w / 2;
+  k.box(BEAM, w, h, 0.04, x, y, z - 0.03);
+  if (!lit) k.box('#59606e', w, h, 0.05, x, y, z);
+  else if (ajar) { const s = r() < 0.5 ? -1 : 1; glowPane(k, half, h, x - (s * half) / 2, y, z + 0.03, top, low); glowPane(k, half, h, x + (s * half) / 2, y, z - 0.005, '#8a5c38', '#4a2f1f'); k.lit('#ffd9a0', 0.3, 0.2, 0.02, x + (s * half) / 2, y + h * 0.7, z + 0.01); k.box(DARK, 0.02, h * 0.16, 0.02, x + (s * half) / 2, y + h * 0.83, z + 0.01); }
+  else glowPane(k, w, h, x, y, z + 0.03, top, low);
+  const act = r(); // bóng in lên giấy
+  if (lit && act < 0.2) { const q = x + (r() - 0.5) * half; k.ball('#3b2619', 0.15, q, y + 0.98, z + 0.035, 1, 1.05, 0.06, 2); k.ball('#3b2619', 0.08, q + 0.05, y + 1.14, z + 0.035, 1, 1, 0.06, 1); k.put(new THREE.CylinderGeometry(0.13, 0.3, 0.86, 8), '#3b2619', q, y + 0.43, z + 0.035, 0, 0, 0, 1, 1, 0.04); }
+  else if (lit && act < 0.36) { const q = x + (r() < 0.5 ? -1 : 1) * half * 0.55; k.box('#4a2f1f', 0.5, 0.3, 0.015, q, y, z + 0.035); k.cyl('#3b2619', 0.05, 0.09, 0.26, q, y + 0.3, z + 0.035, 8); for (let i = 0; i < 4; i++) k.rod('#3b2619', 0.011, [q, y + 0.54, z + 0.036], [q - 0.22 + i * 0.15, y + 0.92 + (i % 2) * 0.16, z + 0.036], 4); }
+  for (let i = 0; i <= 6; i++) slat(k, BEAM, i % 3 ? 0.028 : 0.06, h, x - half + (w * i) / 6, y, z + 0.068); for (const q of [0.3, 0.62]) slat(k, BEAM, w, 0.028, x, y + h * q, z + 0.066); for (const q of [0, h - 0.05]) slat(k, BEAM, w + 0.05, 0.06, x, y + q, z + 0.08);
+}
 export function ryokan(k: Kit) {
   const TILE: [Color, Color] = ['#4c545d', '#40474f'];
   k.at(RYOKAN.x, 2.4, RYOKAN.z, Math.PI, () => {
@@ -166,10 +200,10 @@ export function ryokan(k: Kit) {
         const y = 0.3 + q * F, front = q ? f - 0.02 : f + 0.02;
         k.box(q ? WOOD : BEAM, w + 0.04, 0.55, 0.08, 0, y, f + 0.02); k.box(BEAM, w + 0.1, 0.16, 0.12, 0, y + 2.52, f + 0.04);
         for (let i = 0; i <= bays; i++) k.box(BEAM, 0.16, F, 0.2, -w / 2 + i * bw, y, f + 0.05);
-        for (let i = 0; i < bays; i++) shoji(k, bw - 0.42, 1.86, -w / 2 + (i + 0.5) * bw, y + 0.62, front + 0.06, 4, 2, q === 0 || r() < 0.7);
+        for (let i = 0; i < bays; i++) room(k, bw - 0.42, 1.86, -w / 2 + (i + 0.5) * bw, y + 0.62, front + 0.06, r, q === 0 || r() < 0.72);
         if (q) { // ban công nhìn ra hồ
           k.box('#6a4d38', w, 0.1, 1.1, 0, y + 0.02, f + 0.6); k.box(BEAM, w, 0.09, 0.08, 0, y + 0.98, f + 1.08); k.box(BEAM, w, 0.05, 0.05, 0, y + 0.56, f + 1.08);
-          for (let i = 0; i <= bays * 4; i++) k.box(BEAM, i % 4 ? 0.045 : 0.1, 0.95, i % 4 ? 0.045 : 0.1, -w / 2 + (w * i) / (bays * 4), y + 0.06, f + 1.08);
+          for (let i = 0; i <= bays * 4; i++) baluster(k, BEAM, i % 4 ? 0.045 : 0.1, 0.95, -w / 2 + (w * i) / (bays * 4), y + 0.06, f + 1.08);
         }
         if (q < floors - 1) { k.at(0, 0, 0, 0, () => skirtRoof(k, w + 0.7, 1.75, y + F - 0.12, f + 0.02, ...TILE, 0.3)); k.at(0, 0, 0, Math.PI, () => skirtRoof(k, w + 0.7, 1.2, y + F - 0.12, f + 0.02, ...TILE, 0.3)); }
         for (const s of [-1, 1]) { k.box(BEAM, 0.1, 0.16, d, s * (w / 2 + 0.03), y + 2.52, 0); for (const zz of [-0.5, 0, 0.5]) k.box(BEAM, 0.1, F, 0.16, s * (w / 2 + 0.03), y, zz * d * 0.98); k.at(s * (w / 2 + 0.02), 0, d * 0.25, (s * Math.PI) / 2, () => shoji(k, 1.5, 1.3, 0, y + 0.9, 0, 3, 2, r() < 0.6)); }
@@ -186,7 +220,7 @@ export function ryokan(k: Kit) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-2.9, 3.3, 1.95, 2.9, 3.3, 1.95, 0, 4.85, 1.95], 3)); g.computeVertexNormals(); k.put(g, '#eadfc8'); k.box(BEAM, 0.16, 1.5, 0.12, 0, 3.3, 1.98);
       k.box('#e6cfa0', 2.7, 0.7, 0.1, 0, 3.36, 2.08); k.sign(textSign({ text: '湖月館', bg: '#efdcb0', fg: '#2b211c', w: 480, h: 116, size: 0.8 }), 2.6, 0.62, 0, 3.71, 2.14);
       k.sign(textSign({ text: '旅館', bg: '#34507a', fg: '#fbf7ee', w: 512, h: 190, split: 4, size: 0.62 }), 4.6, 1.15, 0, 2.42, 1.62);
-      k.lit('#ffcf86', 4.2, 2.3, 0.06, 0, 0.3, -1.72); for (let i = 0; i <= 6; i++) k.box(BEAM, 0.07, 2.35, 0.1, -2.1 + i * 0.7, 0.28, -1.68);
+      glowPane(k, 4.2, 2.3, 0, 0.3, -1.69, '#e6b274', '#9c6636'); for (let i = 0; i <= 6; i++) k.box(BEAM, 0.07, 2.35, 0.1, -2.1 + i * 0.7, 0.28, -1.68);
       for (const s of [-1, 1]) k.lantern('#fff0cc', 0.26, 0.66, s * 2.6, 2.2, 2.1);
       k.block(0.5, 0.5, -2.6, 1.75, 3); k.block(0.5, 0.5, 2.6, 1.75, 3); k.block(5.4, 0.6, 0, -1.3, 3); k.lamp(0, 2, 0.6, 5);
     });
@@ -240,19 +274,19 @@ export function mainPier(k: Kit) {
 
 export function swanDock(k: Kit) {
   const { y, walk, tee } = SWAN_DOCK, x = (walk.x0 + walk.x1) / 2, w = (walk.x1 - walk.x0) / 2, tz = (tee.z0 + tee.z1) / 2;
-  deckZ(k, x, w, walk.z0, walk.z1 - 1.3, y, 12); deckX(k, tee.x0, tee.x1, tz, (tee.z1 - tee.z0) / 2, y, 15); for (let i = 0; i < 3; i++) k.box(PLANKS[i], w * 2, 0.09, 0.42, x, y + i * 0.17, walk.z1 - 1.25 + i * 0.4);
+  deckZ(k, x, w, tee.z1, walk.z1 - 1.3, y, 12); deckX(k, tee.x0, tee.x1, tz, (tee.z1 - tee.z0) / 2, y, 15); for (let i = 0; i < 3; i++) k.box(PLANKS[i], w * 2, 0.09, 0.42, x, y + i * 0.17, walk.z1 - 1.25 + i * 0.4);
   for (let z = walk.z1 - 2; z > walk.z0; z -= 3) for (const s of [-1, 1]) pile(k, x + s * (w + 0.06), z, y + 0.4);
   for (let q = tee.x0 + 0.2; q <= tee.x1; q += 3.23) { pile(k, q, tee.z1 + 0.06, y + 0.42); pile(k, q, tee.z0 - 0.06, y + 0.3); }
   // Dây đèn lồng chạy dọc cầu tàu, về đêm soi bóng xuống nước
-  const top = y + 2.75, xs = [tee.x0 + 0.15, x - 7.4, x, x + 6.9, tee.x1 - 0.15];
+  const top = y + 2.75, xs = [tee.x0 + 0.15, x - 4.4, x + 4.4, tee.x1 - 0.15]; // chừa giữa bến trống để đỉnh núi đứng một mình
   for (const q of xs) { k.cyl(BEAM, 0.05, 0.065, 2.8, q, y - 0.03, tee.z1 - 0.12, 7); k.ball('#d9a93f', 0.06, q, top + 0.08, tee.z1 - 0.12); }
-  xs.slice(1).forEach((q, i) => lanternString(k, [xs[i], top, tee.z1 - 0.12], [q, top, tee.z1 - 0.12], 5, 0.42));
+  xs.slice(1).forEach((q, i) => lanternString(k, [xs[i], top, tee.z1 - 0.12], [q, top, tee.z1 - 0.12], 6, 0.46));
   k.at(x - 2.4, height(x - 2.4, 5.2) - 0.02, 5.2, -0.35, () => woodSign(k, '貸しボート', 1.6, 0.56, 0.95, { sub: 'スワンボート' })); k.block(1.5, 0.4, x - 2.4, 5.2, 1.4);
 }
 
 export function boatDock(k: Kit) {
   const { y, walk, tee } = BOAT_DOCK, x = (walk.x0 + walk.x1) / 2, w = (walk.x1 - walk.x0) / 2, tz = (tee.z0 + tee.z1) / 2;
-  deckZ(k, x, w, walk.z0, walk.z1, y, 21); deckX(k, tee.x0, tee.x1, tz, (tee.z1 - tee.z0) / 2, y, 22);
+  deckZ(k, x, w, tee.z1, walk.z1, y, 21); deckX(k, tee.x0, tee.x1, tz, (tee.z1 - tee.z0) / 2, y, 22);
   const rail = (a: V3, b: V3) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 1.9)); for (let i = 0; i <= n; i++) k.box('#f1ece0', 0.09, 1.02, 0.09, lerp(a[0], b[0], i / n), y, lerp(a[2], b[2], i / n)); for (const h of [0.52, 0.98]) k.rod('#f1ece0', 0.04, [a[0], y + h, a[2]], [b[0], y + h, b[2]], 6); };
   for (const s of [-1, 1]) rail([x + s * (w - 0.08), y, walk.z1 - 0.3], [x + s * (w - 0.08), y, tee.z1 + 0.05]);
   rail([tee.x0 + 0.1, y, tee.z1 - 0.1], [x - w + 0.08, y, tee.z1 - 0.1]); rail([x + w - 0.08, y, tee.z1 - 0.1], [tee.x1 - 0.1, y, tee.z1 - 0.1]);
@@ -301,23 +335,30 @@ export function easel(k: Kit) {
   k.boxr('#caa77a', 0.3, 0.03, 0.22, 0.3, 0.735, 0.08); for (const [i, c] of ['#e2574c', '#f2b632', '#3c86c4', '#f7f1e4', '#4ba06b'].entries()) k.ball(c, 0.026, 0.2 + i * 0.05, 0.76, 0.08 + (i % 2) * 0.05, 1, 0.5, 1, 0);
 }
 
+/** Cột đèn quanh quảng trường. Bên phải đứng lùi lại để không che bia đá khi nhìn từ trục giữa. */
+export const PLAZA_LAMPS: [number, number][] = [[-5.4, 17], [5.4, 17], [-5.4, 26], [5.4, 26], [-5.6, 41], [6.2, 41], [-20.6, 9.2], [21.5, 9.2], [46, 7.4]];
 export function promenade(k: Kit) {
   const g = (x: number, z: number) => height(x, z) - 0.02;
   // Cọc đá nối xích dọc mép nước, chừa bãi sỏi và các cầu
   const spans: [number, number][] = [[-20.4, -3.2], [24.8, 30.4], [36, 47]];
   for (const [x0, x1] of spans) { const n = Math.max(1, Math.round((x1 - x0) / 2.9)); for (let i = 0; i <= n; i++) { const x = lerp(x0, x1, i / n), z = shore(x) + 2.6, y = g(x, z); k.box('#96918a', 0.24, 0.72, 0.24, x, y - 0.1, z); k.cyl('#aaa59c', 0.04, 0.17, 0.1, x, y + 0.62, z, 4); if (i < n) { const X = lerp(x0, x1, (i + 1) / n), Z = shore(X) + 2.6; rope(k, [x, y + 0.5, z], [X, g(X, Z) + 0.5, Z], 0.16, '#5c5a58', 0.02, 6); } } k.block(x1 - x0, 0.3, (x0 + x1) / 2, shore((x0 + x1) / 2) + 2.6, 0.8); }
-  // Bia đá tên hồ, mặt chữ đón người từ ga đi ra
-  k.at(6.9, g(6.9, 11), 11, -0.42, () => { k.box(STONE_D, 1.9, 0.26, 1); k.put(rock(21, 1), '#94918a', 0, 1.34, -0.04, 0.1, 0.4, 0.06, 0.86, 1.36, 0.42); k.sign(textSign({ text: '河口湖', bg: null, fg: '#fbf5e8', vertical: true, w: 128, h: 384, size: 0.9 }), 0.56, 1.62, 0.02, 1.36, 0.4); k.block(1.8, 0.9, 0, 0, 1.8); });
+  // Bia đá tên hồ: tảng đá núi xẻ một mặt phẳng mài bóng, chữ thếp vàng, quay ra đón người từ ga đi tới
+  k.at(6.9, g(6.9, 11), 11, -0.32, () => {
+    k.box(STONE_D, 2.3, 0.24, 1.3); k.box('#77736b', 1.9, 0.16, 1, 0, 0.24, 0); k.put(rock(21, 2), '#8b887f', 0, 1.42, -0.2, 0.05, 0.4, 0.03, 1.0, 1.42, 0.5); k.put(rock(8, 1), '#7d7a72', 0.86, 0.42, 0.12, 0.2, 1, 0.1, 0.4, 0.34, 0.36); k.put(rock(5, 1), '#6f7a5e', -0.9, 0.4, 0.2, 0.2, 2, 0.1, 0.34, 0.24, 0.3);
+    const f = new THREE.Shape(); f.moveTo(-0.5, -1.02); f.lineTo(0.52, -1.02); f.lineTo(0.56, 0.5); f.quadraticCurveTo(0.46, 1.02, 0.02, 1.1); f.quadraticCurveTo(-0.44, 1.02, -0.56, 0.56); f.closePath();
+    k.put(new THREE.ExtrudeGeometry(f, { depth: 0.16, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.05, bevelSegments: 1 }), '#3e4247', 0, 1.44, 0.3, -0.05);
+    k.sign(textSign({ text: '河口湖', bg: null, fg: '#f0cd84', vertical: true, w: 192, h: 480, size: 0.92 }), 0.74, 1.72, 0, 1.44, 0.53, 0, -0.05); k.block(2.1, 1.1, 0, 0, 1.8);
+  });
   k.at(-6.8, g(-6.8, 3.7), 3.7, 0, () => panorama(k)); k.block(2, 0.8, -6.8, 3.7, 1.2);
   for (const [x, z, a] of [[-12.6, 9.6, Math.PI], [17, 9.4, Math.PI], [40, 7.9, Math.PI]] as const) { k.at(x, g(x, z), z, a, () => bench(k, 1.7)); k.block(1.7, 0.6, x, z, 1); }
   // Cột đèn đường dáng cổ
-  for (const [x, z] of [[-5.4, 14], [5.4, 14], [-5.4, 24.5], [5.4, 24.5], [-5.6, 41], [6.2, 41], [-20.6, 9.2], [21.5, 9.2], [46, 7.4]]) { k.at(x, g(x, z), z, 0, () => lampPost(k)); k.block(0.3, 0.3, x, z, 2); }
-  for (const [x, z, s] of [[-5.3, 19.4, 3], [5.3, 19.4, 4], [-5.3, 34, 7], [5.6, 35.4, 9]]) { k.at(x, g(x, z), z, Math.PI / 2, () => flowerTub(k, 1.7, s % 2 ? ['#ef6f93', '#fbe8ee', '#f7c948'] : ['#f7c948', '#e2574c', '#fbf3f0'], s)); k.block(0.6, 1.8, x, z, 0.8); }
+  for (const [x, z] of PLAZA_LAMPS) { k.at(x, g(x, z), z, 0, () => lampPost(k)); k.block(0.3, 0.3, x, z, 2); }
+  for (const [x, z, s] of [[-5.4, 21.5, 3], [5.4, 21.5, 4], [-5.3, 34.6, 7], [5.6, 35.4, 9]]) { k.at(x, g(x, z), z, Math.PI / 2, () => flowerTub(k, 1.7, s % 2 ? ['#ef6f93', '#fbe8ee', '#f7c948'] : ['#f7c948', '#e2574c', '#fbf3f0'], s)); k.block(0.6, 1.8, x, z, 0.8); }
   k.at(9.8, g(9.8, 43.4), 43.4, 0, () => { for (const [i, c] of ['#d8573f', '#3f7f9a', '#e0ad3d'].entries()) k.at(i * 0.75, 0, 0, Math.PI / 2 - 0.25, () => bike(k, c)); k.box('#9aa0a4', 2.6, 0.05, 0.05, 0.8, 0.4, 0.5); }); k.block(2.9, 2, 10.6, 43.4, 1.1);
   k.at(-3.9, g(-3.9, 28.6), 28.6, 0, () => P.postbox(k)); k.block(0.6, 0.6, -3.9, 28.6, 1.4);
   // Thuyền gỗ kéo lên bãi sỏi
   k.at(18.8, g(18.8, 2.6) + 0.13, 2.6, 0.9, () => { rowboat(k, '#7c8f96', '#c0a888'); }); k.block(3, 2.2, 18.8, 2.6, 0.8);
-  T.banners(k, [[-9.4, 11.4], [-11.4, 11.6], [24.2, 11.6]].map(([x, z]) => ({ x, z, y: g(x, z), ry: 0.12 })), { text: '河口湖さくらまつり', bg: '#e98fa8', fg: '#ffffff', border: '#ffffff', h: 3.4 });
+  nobori(k, [[-9.4, 10.6, 0.12], [-11.6, 10.9, 0.12], [24.2, 11.6, 0.12], [-7.6, 46.6, 0.5]].map(([x, z, ry]) => ({ x, z, y: g(x, z), ry })), { text: '河口湖さくらまつり', bg: '#e98fa8', fg: '#ffffff', h: 3.4 });
 }
 function lampPost(k: Kit) {
   k.cyl(IRON, 0.12, 0.18, 0.3, 0, 0, 0, 8); k.cyl(IRON, 0.045, 0.07, 2.6, 0, 0.28, 0, 8); k.ball(IRON, 0.08, 0, 2.86, 0);
@@ -332,22 +373,26 @@ function bike(k: Kit, c: Color) {
 
 // ——— Lối anh đào ———
 export function cherryWalk(k: Kit) {
-  const bon: [number, number][] = [];
-  for (let x = -29.5, i = 0; x > -138; x -= 6.4, i++) { const z = sakuraWalk(x) + (i % 2 ? 2 : -2); if (Math.abs(x + 34) < 2.6 && !(i % 2)) continue; bon.push([x, z]); }
-  bon.forEach(([x, z], i) => { k.at(x, height(x, z) - 0.03, z, i * 0.7, () => bonbori(k, i % 3 === 1 ? '#ffc4cf' : '#ffe0b8')); });
-  for (const x of [-56, -88, -121]) { const z = sakuraWalk(x) + 2.5; k.at(x, height(x, z) - 0.02, z, Math.PI, () => bench(k, 1.8)); k.block(1.8, 0.6, x, z, 1); }
+  BONBORI.forEach(([x, z], i) => { k.at(x, height(x, z) - 0.03, z, i * 0.7, () => bonbori(k, i % 3 === 1 ? '#ffc4cf' : '#ffe0b8')); k.block(0.2, 0.2, x, z, 1.4); });
+  for (const x of [-56.4, -76.8, -92.6, -118.8]) { const z = sakuraWalk(x) + 3.3; k.at(x, height(x, z) - 0.02, z, Math.PI, () => bench(k, 1.8)); k.block(1.8, 0.6, x, z, 1); }
+  // Ô cửa 2: ghế cho hai người, kê sát mép nước
+  const bx = WINDOWS[2] + 1.5, bz = sakuraWalk(bx) - 2.55; k.at(bx, height(bx, bz) - 0.02, bz, Math.PI - 0.12, () => bench(k, 1.7)); k.block(1.7, 0.6, bx, bz, 1);
+  // Ô cửa 4: bậc đá xuống nước
+  const sx = WINDOWS[4] - 1.2, sz = shore(sx); for (let i = 0; i < 5; i++) k.boxr(i % 2 ? '#9a958a' : '#8b867c', 2.5 - (i % 2) * 0.12, 0.3, 0.52, sx, 0.86 - i * 0.22, sz + 1.5 - i * 0.46, 0, -0.06 + (i % 2) * 0.02); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.put(rock(30 + i, 1), i % 2 ? '#8a857b' : '#77736b', sx + s * (1.55 + i * 0.12), 0.72 - i * 0.24, sz + 1.3 - i * 0.6, i, i * 2, 0, 0.36);
+  // Ô cửa 6: dây đèn lồng giăng sát mép nước, đêm đến soi thành hai hàng
+  { const L = WINDOWS[6], at = (x: number): V3 => { const z = shore(x) + 1.1; return [x, height(x, z), z]; }, ends = [L - 5.4, L - 1.8, L + 1.8, L + 5.4].map(at); for (const [x, y, z] of ends) { k.cyl(BEAM, 0.05, 0.07, 2.1, x, y - 0.2, z, 7); k.ball('#d9a93f', 0.06, x, y + 1.94, z); } for (let i = 0; i < 3; i++) lanternString(k, [ends[i][0], ends[i][1] + 1.82, ends[i][2]], [ends[i + 1][0], ends[i + 1][1] + 1.82, ends[i + 1][2]], 4, 0.3, ['#ffd3dc', '#fff1d2', '#ffe0b8']); }
   const ex = -25.4, ez = sakuraWalk(-25.4); // cổng vào: hai cột treo dây đèn
   for (const s of [-1, 1]) { const z = ez + s * 2.5; k.cyl(BEAM, 0.08, 0.1, 3.5, ex, height(ex, z) - 0.1, z, 8); k.ball('#d9a93f', 0.09, ex, height(ex, z) + 3.45, z); k.block(0.3, 0.3, ex, z, 2); }
   lanternString(k, [ex, height(ex, ez) + 3.25, ez - 2.5], [ex, height(ex, ez) + 3.25, ez + 2.5], 5, 0.34);
-  T.banners(k, [[-23.8, 11.4], [-26.6, 12.2]].map(([x, z]) => ({ x, z, y: height(x, z), ry: Math.PI / 2 })), { text: '桜のトンネル', bg: '#fbf3f4', fg: '#c8506a', border: '#e98fa8', h: 3.2 });
-  k.at(-63, height(-63, shore(-63) + 2.4) - 0.02, shore(-63) + 2.4, 0.2, () => woodSign(k, 'うの島', 1.2, 0.42, 0.72, { sub: 'Unoshima 380m' })); k.block(1.2, 0.3, -63, shore(-63) + 2.4, 1);
+  nobori(k, [[-22.8, 11.6], [-23, 13.6]].map(([x, z]) => ({ x, z, y: height(x, z), ry: Math.PI / 2 })), { text: '桜のトンネル', bg: '#fbf3f4', fg: '#c8506a', h: 3.2 });
+  k.at(-61.6, height(-61.6, shore(-61.6) + 2.6) - 0.02, shore(-61.6) + 2.6, 0.2, () => woodSign(k, 'うの島', 1.2, 0.42, 0.72, { sub: 'Unoshima 380m' })); k.block(1.2, 0.3, -61.6, shore(-61.6) + 2.6, 1);
   k.at(-125.2, height(-125.2, 24.2) - 0.02, 24.2, Math.PI * 0.92, () => woodSign(k, '天空の鳥居 ↑', 1.9, 0.5, 1.1, { sub: '徒歩 3分' })); k.block(1.8, 0.4, -125.2, 24.2, 1.6);
 }
 
 // ——— Mũi Ubuyagasaki ———
 export function cape(k: Kit) {
   const { x, z } = HOKORA_AT, y = height(x, z) - 0.12;
-  k.at(x, y, z, 1.03, () => {
+  k.at(x, y, z, -0.3, () => {
     for (let i = 0; i < 2; i++) k.box(i ? '#8d887e' : '#79746c', 2.1 - i * 0.4, 0.32, 1.9 - i * 0.4, 0, i * 0.3, 0);
     k.box('#8b6b4e', 1.05, 0.95, 0.86, 0, 0.72, -0.05); k.box(BEAM, 1.3, 0.08, 1.15, 0, 0.66, 0.02); for (const s of [-1, 1]) { k.box(BEAM, 0.08, 1, 0.08, s * 0.5, 0.7, 0.38); k.box(BEAM, 0.05, 0.42, 0.05, s * 0.6, 0.72, 0.55); }
     k.lit('#ffcf86', 0.6, 0.68, 0.03, 0, 0.78, 0.39); for (let i = 0; i < 5; i++) k.box(BEAM, 0.03, 0.7, 0.03, -0.3 + i * 0.15, 0.77, 0.41);
@@ -357,7 +402,7 @@ export function cape(k: Kit) {
   });
   k.block(2, 2, x, z, 2.6);
   k.at(-167.8, height(-167.8, -17.7) - 0.05, -17.7, 1.03, () => P.torii(k, 2.1, 2.5, 0.1));
-  for (const [a, b] of [[-173.2, -23.6], [-175.2, -20.1]]) { k.at(a, height(a, b) - 0.04, b, 0.6, () => T.stoneLantern(k, 'kasuga', { s: 0.82, seed: 3, pool: false })); k.block(0.7, 0.7, a, b, 1.6); }
+  for (const [a, b] of [[-175.3, -20.5], [-178.2, -21.3]]) { k.at(a, height(a, b) - 0.04, b, -0.3, () => T.stoneLantern(k, 'kasuga', { s: 0.82, seed: 3, pool: false })); k.block(0.7, 0.7, a, b, 1.6); }
   k.at(-164.6, height(-164.6, -20.4) - 0.02, -20.4, Math.PI - 0.1, () => bench(k, 1.6)); k.block(1.6, 0.6, -164.6, -20.4, 1);
   k.at(-150.2, height(-150.2, 4.6) - 0.02, 4.6, -0.8, () => woodSign(k, '産屋ヶ崎', 1.5, 0.48, 1, { sub: 'うぶやがさき' }));
   for (const [a, b] of [[-147.4, -2.4], [-158.6, -14.6]]) { k.at(a, height(a, b) - 0.02, b, 0, () => bonbori(k, '#ffe0b8', 1.2)); }
@@ -373,7 +418,7 @@ export function greatBridge(k: Kit): THREE.CatmullRomCurve3 {
     for (const s of [-1, 1]) {
       const o = side.clone().multiplyScalar(s * 4.65); k.boxr(CON, 0.4, 0.55, L, m.x + o.x, m.y + 0.12, m.z + o.z, tilt, yaw);
       const u = side.clone().multiplyScalar(s * 4.6); for (const h of [0.75, 1.15]) k.boxr('#dad6cc', 0.09, 0.09, L, m.x + u.x, m.y + h, m.z + u.z, tilt, yaw);
-      if (i < 26) for (let j = 0; j < 8; j++) { const w = p.clone().lerp(q, (j + 0.5) / 8).add(u); k.box('#dad6cc', 0.07, 0.9, 0.07, w.x, w.y + 0.3, w.z); }
+      if (i < 22) for (let j = 0; j < 7; j++) { const w = p.clone().lerp(q, (j + 0.5) / 7).add(u); baluster(k, '#dad6cc', 0.07, 0.9, w.x, w.y + 0.3, w.z); }
     }
     if (i % 2 === 0) { // trụ cầu
       const w = 7.6; k.boxr(CON_D, w, 1.1, 1.9, p.x, p.y - 1.9, p.z, 0, yaw); for (const s of [-1, 1]) k.cyl(CON_D, 0.85, 0.95, p.y + 1.6, p.x + side.x * s * 2.3, -4, p.z + side.z * s * 2.3, 10);
@@ -403,7 +448,7 @@ export function trail(k: Kit) {
   // Dây thừng thấp phía vực: bên nào đất thấp hơn thì căng dây bên đó
   const span = (i0: number, i1: number) => {
     const m = beside((i0 + i1) >> 1, 5), o = beside((i0 + i1) >> 1, -5), off = height(m.x, m.z) < height(o.x, o.z) ? 1.5 : -1.5; let last: ReturnType<typeof beside> | null = null;
-    for (let i = i0; i <= i1; i += 4) { const p = beside(i, off); k.cyl('#7b5e45', 0.065, 0.075, 1.02, p.x, p.y - 0.25, p.z, 6); if (last) rope(k, [last.x, last.y + 0.62, last.z], [p.x, p.y + 0.62, p.z], 0.12, '#cdb98f', 0.022, 5); last = p; }
+    for (let i = i0; i <= i1; i += 4) { const p = beside(i, off); if (Math.hypot(p.x - BEND.x, p.z - BEND.z - 5) < 4.6) { last = null; continue; } k.cyl('#7b5e45', 0.065, 0.075, 1.02, p.x, p.y - 0.25, p.z, 6); if (last) rope(k, [last.x, last.y + 0.62, last.z], [p.x, p.y + 0.62, p.z], 0.12, '#cdb98f', 0.022, 5); last = p; }
   };
   span(48, 76); span(92, 124); span(142, 178); span(196, 232);
   // Tượng Địa Tạng ở khúc quanh đầu, đèn đá dọc đường
@@ -411,33 +456,52 @@ export function trail(k: Kit) {
   for (const [i, off] of [[34, 1.9], [88, 1.85], [140, -1.9], [196, 1.95], [236, -2], [256, 1.9]]) { if (i >= n) continue; const p = beside(i, off); k.at(p.x, height(p.x, p.z) - 0.06, p.z, p.a, () => T.stoneLantern(k, 'kasuga', { s: 0.9, seed: i, pool: false, moss: 1 })); k.block(0.6, 0.6, p.x, p.z, 1); }
   // Đèn giấy nhỏ sát đất dẫn đường ban đêm
   footLights().forEach(({ x, z, a }) => k.at(x, height(x, z) - 0.02, z, a, () => { k.box(BEAM, 0.26, 0.05, 0.26); k.lit('#f1c98f', 0.19, 0.3, 0.19, 0, 0.05, 0); for (const u of [-1, 1]) for (const v of [-1, 1]) k.box(BEAM, 0.03, 0.34, 0.03, u * 0.1, 0.03, v * 0.1); k.box(BEAM, 0.27, 0.04, 0.27, 0, 0.36, 0); k.lamp(0, 0.22, 0, 0.8); }));
+  // Khúc quanh nhìn ra hồ: ghế khúc gỗ và biển "nơi ngắm Phú Sĩ"
+  { const x = BEND.x + 3.2, z = BEND.z + 1.7, y = height(x, z); k.at(x, y - 0.03, z, 0.12, () => { k.put(new THREE.CylinderGeometry(0.2, 0.22, 1.7, 10), '#8a6a4c', 0, 0.42, 0, 0, 0, Math.PI / 2); for (const s of [-1, 1]) { k.put(new THREE.CylinderGeometry(0.18, 0.2, 0.02, 10), '#d3b48a', s * 0.855, 0.42, 0, 0, 0, Math.PI / 2); k.put(new THREE.CylinderGeometry(0.12, 0.14, 0.5, 8), '#75583f', s * 0.55, 0.12, 0, Math.PI / 2); } }); k.block(1.7, 0.5, x, z, 0.8); k.at(x + 1.5, height(x + 1.5, z + 0.7) - 0.05, z + 0.7, 0.1, () => woodSign(k, '富士見', 1.15, 0.42, 0.9, { sub: 'ふじみ' })); }
   // Biển báo khu rừng
   const m = beside(40, -1.9); k.at(m.x, height(m.x, m.z) - 0.05, m.z, m.a + Math.PI * 0.75, () => woodSign(k, '森のこみち', 1.4, 0.44, 1, { bg: '#d9c79c' }));
 }
 
-/** Cổng torii đứng giữa trời: chỉ nhìn thấy núi Phú Sĩ trong khung cổng. */
+/** Cổng torii đứng giữa trời, trên gò cao bảy bậc đá: chỉ nhìn thấy núi Phú Sĩ trong khung cổng. */
 export function skyGate(k: Kit) {
-  const { x, z, w, h } = GATE, Y = CLEARING.y;
-  k.at(x, Y, z, -0.0257, () => {
-    const lean = 0.1, SH = '#b2331d';
+  const { x, z, w, h } = GATE, Y = CLEARING.y, top = GATE.y, nuki = h * 0.772;
+  k.at(x, top, z, -0.0257, () => {
+    const lean = 0.13, SH = '#b2331d', R = 0.225;
     for (const s of [-1, 1]) {
-      k.cyl('#8c8a84', 0.34, 0.42, 0.16, (s * w) / 2, -0.03, 0, 14); k.cyl(DARK, 0.205, 0.22, 0.42, (s * w) / 2, 0.12, 0, 16); k.rod(RED, 0.175, [(s * w) / 2, 0.4, 0], [(s * w) / 2 - s * lean, h - 0.36, 0], 16, 0.15);
-      k.cyl(RED, 0.215, 0.19, 0.1, (s * w) / 2 - s * lean, h - 0.44, 0, 16); // đĩa đỡ đầu cột
-      for (const q of [-1, 1]) k.boxr(SH, 0.1, 0.13, 0.4, (s * w) / 2 - s * (lean * 0.8 + q * 0.21 - 0.02), 3.36, 0); // nêm
+      k.cyl('#8c8a84', 0.46, 0.56, 0.2, (s * w) / 2, -0.06, 0, 16); k.cyl(DARK, R * 1.17, R * 1.26, 0.56, (s * w) / 2, 0.12, 0, 18); k.rod(RED, R, [(s * w) / 2, 0.5, 0], [(s * w) / 2 - s * lean, h - 0.46, 0], 18, R * 0.86);
+      k.cyl(RED, R * 1.22, R * 1.08, 0.12, (s * w) / 2 - s * lean, h - 0.56, 0, 18); // đĩa đỡ đầu cột
+      for (const q of [-1, 1]) k.boxr(SH, 0.12, 0.17, 0.5, (s * w) / 2 - s * (lean * 0.8 + q * 0.27 - 0.02), nuki + 0.35, 0); // nêm
+      k.block(0.5, 0.5, (s * w) / 2, 0, 2.6);
     }
-    k.box(RED, w + 1.15, 0.3, 0.17, 0, 3.08, 0); k.box(RED, 0.24, h - 0.36 - 3.38, 0.15, 0, 3.38, 0);
-    const W = w + 1.9, rise = (u: number) => 0.21 * Math.pow(Math.abs(u), 2.7);
-    curvedBeam(k, RED, W - 0.34, (u) => h - 0.36 + rise(u), () => 0.2, 0.25, 18, 0.05); curvedBeam(k, SH, W - 0.06, (u) => h - 0.16 + rise(u) * 1.06, () => 0.19, 0.33, 18, 0.07); curvedBeam(k, '#2f2a2c', W + 0.06, (u) => h + 0.03 + rise(u) * 1.1, () => 0.09, 0.45, 18, 0.05);
-    k.box('#2f2a2c', 0.5, 0.62, 0.07, 0, 3.4, 0.13); k.box('#d9a93f', 0.42, 0.54, 0.02, 0, 3.44, 0.165); k.sign(textSign({ text: '富士', bg: '#23304f', fg: '#f3d58c', vertical: true, w: 96, h: 128, size: 0.62 }), 0.36, 0.48, 0, 3.71, 0.182);
-    // Bậc gỗ thấp dẫn qua cổng
-    for (let i = 0; i < 3; i++) k.box(i % 2 ? '#8b6b4f' : '#7b5e45', w - 0.55, 0.1, 0.26, 0, -0.03, 1.1 + i * 1.15);
+    k.box(RED, w + 1.5, 0.36, 0.21, 0, nuki, 0); k.box(RED, 0.28, h - 0.46 - nuki - 0.34, 0.18, 0, nuki + 0.35, 0);
+    const W = w + 2.5, rise = (u: number) => 0.28 * Math.pow(Math.abs(u), 2.7);
+    curvedBeam(k, RED, W - 0.44, (u) => h - 0.46 + rise(u), () => 0.26, 0.32, 20, 0.07); curvedBeam(k, SH, W - 0.08, (u) => h - 0.2 + rise(u) * 1.06, () => 0.24, 0.42, 20, 0.09); curvedBeam(k, '#2f2a2c', W + 0.08, (u) => h + 0.04 + rise(u) * 1.1, () => 0.11, 0.57, 20, 0.06);
+    k.box('#2f2a2c', 0.44, 0.52, 0.07, 0, nuki + 0.4, 0.15); k.box('#d9a93f', 0.37, 0.45, 0.02, 0, nuki + 0.435, 0.187); k.sign(textSign({ text: '富士', bg: '#23304f', fg: '#f3d58c', vertical: true, w: 96, h: 128, size: 0.62 }), 0.32, 0.4, 0, nuki + 0.66, 0.204);
+    // Dây thừng thiêng và tua giấy trắng, căng cao ngang cột để không chắn núi
+    rope(k, [-w / 2 + 0.2, nuki - 0.1, 0.2], [w / 2 - 0.2, nuki - 0.1, 0.2], 0.16, '#d8c08a', 0.045, 12); for (const u of [-0.8, -0.56, 0.56, 0.8]) { const px = (u * w) / 2, py = nuki - 0.2 - Math.cos((u * Math.PI) / 2) * 0.15; for (let i = 0; i < 3; i++) k.boxr('#fbfaf4', 0.1, 0.13, 0.012, px + (i % 2 ? 0.05 : -0.02), py - 0.08 - i * 0.12, 0.2, 0, 0, i % 2 ? -0.25 : 0.25); }
   });
-  // Lan can khúc gỗ hai bên cổng, chừa khung nhìn
-  for (const [a0, a1] of [[2.5, 7], [-7, -2.5]]) { const n = 3, at = (i: number) => { const u = lerp(a0, a1, i / n); return [x + u, z + 0.5 + Math.max(0, Math.abs(u) - 3) * 0.75] as const; }; for (let i = 0; i <= n; i++) { const [px, pz] = at(i); k.cyl('#7b5e45', 0.085, 0.095, 1.05, px, Math.min(Y, height(px, pz)) - 0.2, pz, 8); if (i < n) { const [qx, qz] = at(i + 1); for (const hh of [0.4, 0.78]) k.rod('#8b6b4f', 0.05, [px, Y + hh, pz], [qx, Y + hh, qz], 6); } } }
-  k.at(x + 2.7, Y, z + 2.4, -0.3, () => { k.box('#6f4a34', 0.8, 0.5, 0.45, 0, 0.12, 0); for (const s of [-1, 1]) k.box(BEAM, 0.08, 0.14, 0.45, s * 0.34); for (let i = 0; i < 6; i++) k.box(BEAM, 0.045, 0.04, 0.45, -0.32 + i * 0.13, 0.62, 0); k.sign(textSign({ text: '奉納', bg: '#6f4a34', fg: '#f3d58c', w: 192, h: 80 }), 0.5, 0.2, 0, 0.38, 0.232); }); k.block(0.9, 0.7, x + 2.7, z + 2.4, 0.8);
-  k.at(x - 4.6, Y, z + 3.2, 0.7, () => woodSign(k, '富士山遥拝所', 1.7, 0.5, 1.05, { sub: 'ふじさんようはいしょ' }));
-  k.at(x + 4.8, Y, z + 6.4, Math.PI, () => bench(k, 1.7)); k.block(1.7, 0.6, x + 4.8, z + 6.4, 1); k.at(x - 2.4, Y, z + 9.6, Math.PI, () => bench(k, 1.7));
-  for (const s of [-1, 1]) { k.at(x + s * 2.85, Y - 0.02, z + 0.7, 0, () => T.stoneLantern(k, 'kasuga', { s: 0.86, seed: 5 + s })); k.block(0.6, 0.6, x + s * 2.85, z + 0.7, 1); }
+  // Bậc đá, thành bậc, và tường đá rêu ôm lấy gò
+  const { z0, z1, n, rise, half } = STAIR, d = (z1 - z0) / n, q = rng(12);
+  for (let i = 0; i < n; i++) { const y = Y + ((i + 1) * rise) / n, zz = z1 - (i + 0.5) * d; for (let j = 0; j < 4; j++) { const a = lerp(-half, half, j / 4), b = lerp(-half, half, (j + 1) / 4); k.box(['#a8a296', '#a09b90', '#aca79b', '#9c978c'][Math.floor(q() * 4)], b - a - 0.012, 0.6, d + 0.05, x + (a + b) / 2, y - 0.6 + (q() - 0.5) * 0.008, zz); } k.box('#7c776d', half * 2 - 0.1, 0.5, d, x, y - 0.53, zz - 0.02); }
+  for (const s of [-1, 1]) {
+    k.boxr('#8a867b', 0.4, 0.42, Math.hypot(z1 - z0, rise) + 0.5, x + s * (half + 0.2), Y + rise / 2 + 0.06, (z0 + z1) / 2, Math.atan2(rise, z1 - z0)); k.box('#97938a', 0.5, 0.62, 0.5, x + s * (half + 0.2), Y - 0.05, z1 + 0.12); k.box('#97938a', 0.5, 0.56, 0.5, x + s * (half + 0.2), top - 0.12, z0 - 0.05);
+    for (let i = 0; i < 26; i++) { const row = i % 3, u = i / 26, along = u < 0.42 ? u / 0.42 : (u - 0.42) / 0.58, px = u < 0.42 ? lerp(half + 0.62, 3.9, along) : 3.95 + along * 0.15, pz = u < 0.42 ? 120.6 - along * 0.9 : lerp(119.6, 114.4, along), c = 0.34 + q() * 0.16; k.put(rock(40 + (i % 5), 1), ['#7f8072', '#8b8a7c', '#6f7663', '#969285'][Math.floor(q() * 4)], x + s * px, Y + 0.16 + row * 0.46, pz, q(), q() * 6, q(), c * 1.15, c * 0.85, c); }
+    k.at(x + s * 3.35, top - 0.04, z + 0.9, 0, () => T.stoneLantern(k, 'kasuga', { s: 0.98, seed: 5 + s })); k.block(0.7, 0.7, x + s * 3.35, z + 0.9, 1);
+    // Rào khúc gỗ từ chân gò ra mép rừng
+    const m = 3, at = (i: number) => { const u = lerp(4.5, 8.6, i / m); return [x + s * u, railZ(u)] as const; };
+    for (let i = 0; i <= m; i++) { const [px, pz] = at(i); k.cyl('#7b5e45', 0.085, 0.095, 1.05, px, Math.min(Y, height(px, pz)) - 0.2, pz, 8); if (i < m) { const [qx, qz] = at(i + 1); for (const hh of [0.4, 0.78]) k.rod('#8b6b4f', 0.05, [px, Y + hh, pz], [qx, Y + hh, qz], 6); } }
+  }
+  k.at(x + 1.75, top, z + 1.15, -0.2, () => { k.box('#6f4a34', 0.8, 0.5, 0.45, 0, 0.12, 0); for (const s of [-1, 1]) k.box(BEAM, 0.08, 0.14, 0.45, s * 0.34); for (let i = 0; i < 6; i++) k.box(BEAM, 0.045, 0.04, 0.45, -0.32 + i * 0.13, 0.62, 0); k.sign(textSign({ text: '奉納', bg: '#6f4a34', fg: '#f3d58c', w: 192, h: 80 }), 0.5, 0.2, 0, 0.38, 0.232); }); k.block(0.9, 0.7, x + 1.75, z + 1.15, 0.8);
+  k.at(x - 4.9, Y, z + 3, 0.45, () => woodSign(k, '富士山遥拝所', 1.7, 0.5, 1.05, { sub: 'ふじさんようはいしょ' })); k.block(1.7, 0.6, x - 4.9, z + 3, 1.4);
+  // Góc nghỉ: ghế khúc gỗ, giá treo thẻ ema và chuông gió
+  k.at(x + 6.3, Y, z + 8.2, -1.25, () => { P.emaRack(k); for (let i = 0; i < 4; i++) { const u = -0.75 + i * 0.5; k.rod('#8d8f92', 0.006, [u, 1.78, 0.32], [u, 1.62, 0.32], 3); k.put(new THREE.SphereGeometry(0.075, 10, 6, 0, 6.3, 0, 1.75), ['#bfe3ea', '#f3c9d4', '#cfe6c4', '#c9d4f0'][i], u, 1.56, 0.32); k.rod('#e8e2d2', 0.004, [u, 1.52, 0.32], [u, 1.36, 0.32], 3); k.box(['#e2574c', '#3c86c4', '#f2b632', '#5f9a6a'][i], 0.055, 0.17, 0.008, u, 1.2, 0.32); } }); k.block(1.4, 2.2, x + 6.3, z + 8.2, 1.6);
+  for (const [a, b, ry, L] of [[-3.7, 10.2, 0.16, 2], [3, 10.8, -0.12, 1.7]] as const) k.at(x + a, Y, z + b, ry, () => { k.put(new THREE.CylinderGeometry(0.21, 0.23, L, 10), '#8a6a4c', 0, 0.4, 0, 0, 0, Math.PI / 2); for (const s of [-1, 1]) { k.put(new THREE.CylinderGeometry(0.19, 0.21, 0.02, 10), '#d3b48a', s * (L / 2 + 0.005), 0.4, 0, 0, 0, Math.PI / 2); k.put(new THREE.CylinderGeometry(0.13, 0.15, 0.5, 8), '#75583f', s * (L / 2 - 0.35), 0.13, 0, Math.PI / 2); } k.block(L, 0.5, 0, 0, 0.8); });
+  // Lưng khoảng trống: tường đá rêu thấp, bậc đá cũ dẫn tới miếu nhỏ dưới bóng tuyết tùng
+  for (let i = 0; i < 46; i++) { const u = lerp(-9.4, 9.4, i / 45), row = i % 2, zz = 134.4 - u * u * 0.035; if (Math.abs(u) < 1.25) continue; const c = 0.42 + q() * 0.18; k.put(rock(50 + (i % 6), 1), ['#6f7663', '#7f8072', '#646d58', '#868474'][Math.floor(q() * 4)], x + u, Y + 0.18 + row * 0.42, zz + row * 0.2, q(), q() * 6, q(), c * 1.2, c * 0.8, c); }
+  for (let i = 0; i < 6; i++) k.box(['#8d897d', '#7d7b6e'][i % 2], 2.1 - i * 0.08, 0.5, 0.46, x, Y - 0.36 + (i + 1) * 0.19, 133.9 + i * 0.4); k.box('#7d7b6e', 2.6, 1.3, 1.9, x, Y - 0.02, 137.1);
+  k.at(x, Y + 1.26, 137, Math.PI, () => { k.box('#86817a', 1.3, 0.3, 1.1); k.box('#8b6b4e', 0.85, 0.8, 0.7, 0, 0.3, -0.05); k.lit('#ffcf86', 0.5, 0.56, 0.03, 0, 0.38, 0.32); for (let i = 0; i < 5; i++) k.box(BEAM, 0.025, 0.58, 0.03, -0.25 + i * 0.125, 0.37, 0.34); k.at(0, 1.05, 0, 0, () => k.roof(4.3, 4.6, 1.75, 0, { a: '#59605f', b: '#4d5453', lift: 0.42, sag: 0.32, gable: '#8b6b4e' }), 0.36); k.lamp(0, 0.7, 0.5, 1.4); });
+  for (const s of [-1, 1]) k.at(x + s * 1.7, Y, 132.9, Math.PI, () => T.stoneLantern(k, 'kasuga', { s: 0.84, seed: 9 + s, moss: 1 }));
+  k.block(3, 2, x, 137, 2.4);
 }
 
 // ——— Công viên Oishi ———
@@ -451,8 +515,9 @@ export function park(k: Kit) {
   for (const [x, dz] of [[58, 1.7], [70, 1.7], [92, -1.62], [106, -1.62], [120, 1.7]]) { const z = gardenWalk(x) + dz; k.at(x, g(x, z), z, 0, () => bonbori(k, '#ffe0b8', 0.85)); }
   cafe(k);
   // Sàn gỗ cuối vườn với ống nhòm
-  const dx = 130.6, dz = 1.8, y = height(dx, dz) + 0.12;
+  const { x: dx, z: dz } = LOOKOUT, y = height(dx, dz) + 0.12;
   k.at(dx, y - 0.1, dz, 0, () => { for (let i = 0; i < 20; i++) k.box(PLANKS[i % 5], 0.225, 0.07, 5.2, -2.4 + i * 0.245, 0, 0); for (const s of [-1, 1]) k.box(WOOD, 5, 0.3, 0.12, 0, -0.26, s * 2.5); });
+  k.box('#a7a298', 0.5, 0.16, 3.7, dx - 2.86, y - 0.2, gardenWalk(dx - 2.9)); k.box('#8f8a80', 0.34, 0.12, 3.9, dx - 3.2, y - 0.26, gardenWalk(dx - 3.2));
   for (let i = 0; i <= 5; i++) { const x = dx - 2.4 + i; k.box(BEAM, 0.1, 0.95, 0.1, x, y - 0.1, dz - 2.5); } for (const h of [0.45, 0.85]) k.box(BEAM, 5, 0.08, 0.08, dx, y - 0.06 + h, dz - 2.5); k.block(5, 0.3, dx, dz - 2.6, 1);
   k.at(dx - 0.9, y - 0.03, dz - 1.6, Math.PI, () => telescope(k)); k.block(0.4, 0.4, dx - 0.9, dz - 1.6, 1.4); k.at(dx + 1.2, y - 0.03, dz + 1.5, Math.PI, () => bench(k, 1.7)); k.block(1.7, 0.6, dx + 1.2, dz + 1.5, 1);
 }
@@ -494,7 +559,7 @@ export function swanBoat(k: Kit, body: Color = '#f7f4ec', shade: Color = '#dfe3e
 }
 
 /** あっぱれ: thuyền ngắm cảnh dáng thuyền chiến Sengoku, đỏ Takeda. Mũi +Z, mặt nước ở y = 0. */
-export const APPARE = { deck: 3.72, seat: [0, 4.12, 2.55] as V3 };
+export const APPARE = { deck: 3.72, seat: [0, 4.12, 3.55] as V3, stern: -7.6 };
 export function appare(k: Kit) {
   const BLACK = '#2a2426', LAC = '#b3261e', GOLD = '#e3b64a', CREAM = '#efe4cf', LAC_D = '#8e1f19';
   const st: [number, number, number, number][] = [[-8.1, 1.75, -0.2, 2.35], [-6.4, 2.25, -0.6, 1.95], [-3, 2.5, -0.8, 1.72], [1, 2.52, -0.8, 1.7], [4.2, 2.15, -0.7, 1.86], [6.4, 1.3, -0.45, 2.3], [8.1, 0.32, 0.25, 3.05]];
@@ -516,13 +581,16 @@ export function appare(k: Kit) {
   const post = (x: number, z: number) => { k.box(LAC, 0.12, 0.82, 0.12, x, Y, z); k.ball(GOLD, 0.085, x, Y + 0.88, z, 1, 1.15, 1, 1); };
   for (const s of [-1, 1]) { for (let i = 0; i <= 8; i++) post(s * W, lerp(d0, d1, i / 8)); for (const h of [0.36, 0.72]) k.box(LAC, 0.08, 0.09, d1 - d0, s * W, Y + h, (d0 + d1) / 2); }
   for (const z of [d0, d1]) { for (let i = 1; i < 4; i++) post(-W + (W * i) / 2, z); for (const h of [0.36, 0.72]) k.box(LAC, W * 2, 0.09, 0.08, 0, Y + h, z); }
-  for (const [z, w] of [[2.4, 1.5], [0.7, 2.6]]) { k.box('#c79b62', w, 0.08, 0.42, 0, Y + 0.38, z); for (const s of [-1, 1]) k.box(BEAM, 0.08, 0.38, 0.36, s * (w / 2 - 0.14), Y, z); }
+  for (const [z, w] of [[3.4, 1.5], [1.1, 2.8]]) { k.box('#c79b62', w, 0.08, 0.42, 0, Y + 0.38, z); for (const s of [-1, 1]) k.box(BEAM, 0.08, 0.38, 0.36, s * (w / 2 - 0.14), Y, z); }
   // Vọng lâu phía sau, mái ngói cong
   k.at(0, Y, -4.1, 0, () => {
     k.box(LAC, 3, 0.42, 3.2, 0, 0, 0); k.box(CREAM, 2.8, 1.5, 3, 0, 0.42, 0); for (const s of [-1, 1]) for (const z of [-1.5, 0, 1.5]) k.box(LAC, 0.16, 1.55, 0.16, s * 1.42, 0.4, z); for (const s of [-1, 1]) for (const z of [-0.75, 0.75]) k.lit('#ffdca0', 0.05, 0.72, 0.86, s * 1.41, 0.82, z);
     k.lit('#ffdca0', 1.5, 0.8, 0.05, 0, 0.8, 1.52); for (const s of [-1, 0, 1]) k.box(LAC, 0.08, 0.86, 0.07, s * 0.75, 0.78, 1.54); for (const y of [0.4, 1.9]) k.box(LAC, 3.02, 0.12, 3.2, 0, y, 0);
     k.at(0, 0, 0, Math.PI / 2, () => k.roof(5, 4.4, 1.3, 2, { a: '#4b4f55', b: '#3f4348', lift: 0.5, sag: 0.28, gable: CREAM, under: LAC_D })); for (const s of [-1, 1]) { k.put(new THREE.ConeGeometry(0.15, 0.62, 6), GOLD, 0, 3.86, s * 2.56, s * 0.42); k.put(new THREE.ConeGeometry(0.1, 0.42, 5), GOLD, 0, 3.72, s * 2.28, s * -0.5); }
   });
+  // Bánh lái trước vọng lâu, cờ 風林火山 của nhà Takeda ở đuôi thuyền
+  k.box(BEAM, 0.16, 0.86, 0.16, 0, Y, -1.72); k.put(new THREE.TorusGeometry(0.3, 0.03, 6, 18), '#8a5a3c', 0, Y + 0.98, -1.6, -0.2); for (let i = 0; i < 4; i++) k.boxr('#8a5a3c', 0.86, 0.035, 0.035, 0, Y + 0.98, -1.6, -0.2, 0, (i * Math.PI) / 4);
+  nobori(k, [[-2.3, -6.9, 0], [1.65, -6.9, 0]].map(([x, z, ry]) => ({ x, z, y: Y, ry })), { text: '風林火山', bg: '#22386e', fg: '#f0cd84', h: 3.5 });
   for (const s of [-1, 1]) for (const z of [-0.9, 1.6, 4.2]) { k.rod(BLACK, 0.025, [s * W, Y + 0.8, z], [s * W, Y + 1.75, z], 5); k.lantern('#ffe6b8', 0.14, 0.32, s * W, Y + 1.5, z); }
   k.sign(textSign({ text: 'あっぱれ', bg: '#b3261e', fg: '#f6dc96', w: 512, h: 128, size: 0.74 }), 2.6, 0.5, 2.48, 1.44, 5.05 - 6.4, Math.PI / 2); k.sign(textSign({ text: 'あっぱれ', bg: '#b3261e', fg: '#f6dc96', w: 512, h: 128, size: 0.74 }), 2.6, 0.5, -2.48, 1.44, 5.05 - 6.4, -Math.PI / 2);
 }

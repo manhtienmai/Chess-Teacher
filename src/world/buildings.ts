@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { interior } from './interiors';
 import { FONT, canvasTexture, textSign, type Color, type Kit } from './kit';
 import { BRIDGE, GARDEN, POND } from './regions/town-layout';
 import { bicycle } from './props';
@@ -67,22 +68,22 @@ export function konbini(k: Kit) {
   k.box('#c9ccd0', w + 0.4, 0.15, d + 0.8, 0, 0, 0.2);
   k.box('#f5f6f5', w, 3.7, d, 0, 0.12, 0);
   k.box('#e4e6e8', w + 0.2, 0.18, d + 0.2, 0, 3.75, 0);
-  k.lit('#fdfbe9', w - 1.0, 2.1, 0.05, 0, 0.4, f + 0.02);
-  for (let i = 0; i <= 6; i++) k.box('#8d979f', 0.07, 2.2, 0.1, -w / 2 + 0.5 + ((w - 1) * i) / 6, 0.35, f + 0.05);
-  k.box('#8d979f', w - 0.9, 0.08, 0.1, 0, 2.5, f + 0.05);
-  // Kệ hàng thấy qua kính
-  const goods = ['#e2574c', '#f2b632', '#4ba06b', '#3c86c4', '#f3f0e7', '#c46fa0'];
-  for (let r = 0; r < 3; r++) for (let i = 0; i < 26; i++) if (Math.abs(i - 12.5) > 3) k.box(goods[(i * 7 + r * 3) % 6], 0.24, 0.3, 0.04, -4.3 + i * 0.345, 0.55 + r * 0.55, f + 0.055);
+  // Qua cửa kính nhìn thấy tủ lạnh, kệ hàng và khách đang mua đồ
+  const glass = (width: number, seed: number, people: number) => canvasTexture(Math.round(width * 90), 202, interior('konbini', seed, 2.25, people));
+  for (const e of [-1, 1]) k.sign(glass(3.62, e + 2, 2), 3.62, 2.25, e * 3.1, 1.44, f + 0.03);
+  k.sign(glass(2.3, 7, 1), 2.3, 2.25, 0, 1.44, f + 0.03); // cửa tự động
+  for (const x of [-4.95, -3.7, -2.45, -1.2, 0, 1.2, 2.45, 3.7, 4.95]) k.box('#8d979f', x ? 0.07 : 0.05, 2.32, 0.1, x, 0.3, f + 0.05);
+  for (const y of [0.27, 2.56]) k.box('#8d979f', w - 0.5, 0.08, 0.1, 0, y, f + 0.05);
   const bands: [Color, number][] = [['#2f9e6e', 0.26], ['#ffffff', 0.12], ['#ef7f3a', 0.16]];
   let y = 2.72;
   for (const [c, h] of bands) { k.box(c, w + 0.24, h, d + 0.24, 0, y, 0); y += h; }
   k.box('#ffffff', 5.6, 0.86, 0.14, -1.2, 2.86, f + 0.16);
   k.sign(textSign({ text: 'コンビニ さくら', bg: '#ffffff', fg: '#1f7f56', w: 768, h: 110, size: 0.66 }), 5.4, 0.76, -1.2, 3.29, f + 0.24);
-  k.lamp(0, 1.6, f + 0.8, 5);
+  k.lamp(0, 1.7, f + 0.7, 3);
   k.block(w + 0.1, d + 0.1, 0, 0, 4);
 }
 
-/** 駅名標: bảng tên ga với hai ga kế bên. */
+/** 駅名標: bảng tên ga với ga kế tiếp trên tuyến. */
 const stationBoard = () => canvasTexture(860, 300, (c, w, h) => {
   c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
   c.fillStyle = '#e88aa4'; c.fillRect(0, h * 0.66, w, h * 0.13);
@@ -90,9 +91,8 @@ const stationBoard = () => canvasTexture(860, 300, (c, w, h) => {
   c.fillStyle = '#1c2233'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.font = `96px ${FONT.display}`; c.fillText('さくらまち', w / 2, h * 0.27);
   c.font = `700 34px ${FONT.body}`; c.fillText('Sakuramachi', w / 2, h * 0.54);
-  c.font = `700 32px ${FONT.body}`; c.textAlign = 'left'; c.fillText('ふじみ', 34, h * 0.9);
-  c.textAlign = 'right'; c.fillText('みずうみ', w - 34, h * 0.9);
-}, 'さくらまちふじみずうSakuramachi');
+  c.font = `700 32px ${FONT.body}`; c.textAlign = 'right'; c.fillText('かわぐちこ', w - 34, h * 0.9);
+}, 'さくらまちかわぐこSakuramachi');
 
 export function station(k: Kit) {
   // Nhà ga gỗ ở phía tây lối vào

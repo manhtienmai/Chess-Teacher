@@ -402,7 +402,7 @@ const RIM = /* glsl */ `
       vec3 f=mix(rock,mix(sn,hz,.12),snow); f=mix(hz,f,smoothstep(.0,.5,t)*.94); c=mix(c,vec4(f,1.),smoothstep(w,-w,el-prof));
     }
     float span=mod(uHills.y-uHills.x+360.,360.),a=mod(az-uHills.x+720.,360.),env=smoothstep(0.,22.,a)*smoothstep(span,span-22.,a)*step(a,span);
-    for(int k=0;k<2;k++){ float kk=float(k),h=layer(az+90.*kk,kk)*env*(kk<.5?1.25:.8); vec3 f=mix(mix(uHill,uTop,.25),hz,kk<.5?.62:.4); f=mix(hz,f,smoothstep(0.,1.,el/max(h,.05))*smoothstep(0.,.55,el)*.92); c=mix(c,vec4(f,1.),smoothstep(w,-w,el-h)*smoothstep(.02,.5,env)*smoothstep(-.02,.06,el)); }
+    for(int k=0;k<2;k++){ float kk=float(k),h=layer(a+90.*kk+40.,kk)*env*(kk<.5?1.25:.8); vec3 f=mix(mix(uHill,uTop,.25),hz,kk<.5?.62:.4); f=mix(hz,f,smoothstep(0.,1.,el/max(h,.05))*smoothstep(0.,.55,el)*.92); c=mix(c,vec4(f,1.),smoothstep(w,-w,el-h)*smoothstep(.02,.5,env)*smoothstep(-.02,.06,el)); }
     if(c.a<.004) discard;
     gl_FragColor=c;
     #include <colorspace_fragment>

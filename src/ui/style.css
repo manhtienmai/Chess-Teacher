@@ -92,6 +92,7 @@ body.no-romaji .romaji { display: none; }
 #keys.gone { opacity: 0; pointer-events: none; }
 kbd { font: inherit; background: rgb(255 255 255 / .2); border-radius: 5px; padding: 1px 7px; margin-left: 8px; }
 kbd:first-child { margin-left: 0; }
+.plain kbd { background: rgb(26 33 66 / .12); } .plain kbd:first-child, .primary kbd:first-child { margin-right: 8px; }
 #label { position: absolute; left: 0; top: 0; background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); padding: 7px 14px 8px; font-weight: 800; font-size: 19px; text-align: center; will-change: transform; white-space: nowrap; line-height: 1.35; }
 #label::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; margin-left: -7px; background: inherit; transform: rotate(45deg); border-radius: 2px; }
 #label small { display: block; font-weight: 700; color: var(--soft); }
@@ -105,18 +106,21 @@ body.busy #hud > :not(#bar), body.busy #touch { visibility: hidden; }
 body.busy #bar button { display: none; }
 body.scenic #hud, body.scenic #toasts { visibility: hidden; }
 @media (pointer: coarse) {
-  #keys, #label kbd, #btn-garden kbd { display: none; }
+  #keys, kbd { display: none; }
   #touch { display: block; position: absolute; right: calc(20px + var(--r)); bottom: calc(28px + var(--b)); }
   #btn-jump { width: 74px; height: 74px; border-radius: 50%; background: rgb(255 255 255 / .85); font-weight: 800; box-shadow: var(--shadow); }
 }
 
 /* ——— Hội thoại ——— */
 #talk, #card, #placer { position: fixed; left: 50%; bottom: calc(22px + var(--b)); transform: translateX(-50%); width: min(760px, calc(100vw - 32px)); z-index: 15; background: var(--paper); border-radius: 16px; box-shadow: var(--shadow); }
-#talk { padding: 26px 24px 20px; animation: rise .28s; max-height: 72dvh; overflow: visible; }
+#talk, #card { animation: rise .28s; }
+/* Phần ruột cuộn được, còn bảng tên và nút đóng luôn đứng yên */
+.scroll { max-height: calc(100dvh - 76px - var(--t) - var(--b)); overflow-y: auto; overscroll-behavior: contain; border-radius: inherit; }
+#talk .scroll { padding: 26px 24px 20px; }
 @keyframes rise { from { transform: translate(-50%, 24px); opacity: 0; } }
 .who { position: absolute; left: 20px; top: -20px; background: var(--shu); color: #fff; font: 800 18px/1 var(--body); padding: 11px 16px; border-radius: 9px; }
 .who rt { color: #ffe1dc; }
-.close { position: absolute; right: 12px; top: 10px; width: 40px; height: 40px; border-radius: 10px; font-size: 0; display: grid; place-items: center; }
+.close { position: absolute; z-index: 1; right: 12px; top: 10px; width: 40px; height: 40px; border-radius: 10px; font-size: 0; display: grid; place-items: center; }
 .close:hover { background: var(--tint); }
 .close svg { width: 18px; stroke: var(--soft); stroke-width: 3; stroke-linecap: round; }
 .line { display: flex; gap: 14px; align-items: center; padding-right: 34px; }
@@ -130,7 +134,7 @@ body.scenic #hud, body.scenic #toasts { visibility: hidden; }
 .options button { background: var(--tint); border: 2px solid transparent; border-radius: 12px; padding: 10px 12px; min-height: 72px; text-align: center; }
 .options button:hover { border-color: var(--ink); }
 .options b { display: block; font-size: 19px; line-height: 1.7; font-weight: 800; }
-.options small { font-weight: 700; }
+.options small { font-weight: 700; } .options .no .vi { display: block; }
 .options .yes { background: #dff3e8; border-color: var(--good); }
 .options .no { background: #fde6e2; border-color: var(--shu); }
 .why { margin: 12px 0 0; padding: 10px 14px; background: #fde6e2; border-radius: 10px; font-weight: 700; }
@@ -146,7 +150,7 @@ body.scenic #hud, body.scenic #toasts { visibility: hidden; }
 .tile:disabled { opacity: .18; }
 
 /* ——— Thẻ từ ——— */
-#card { padding: 20px 24px 20px; animation: rise .28s; display: grid; grid-template-columns: minmax(150px, auto) minmax(0, 1fr); gap: 4px 26px; align-items: center; }
+#card .scroll { padding: 20px 24px 20px; display: grid; grid-template-columns: minmax(150px, auto) minmax(0, 1fr); gap: 4px 26px; align-items: center; }
 #card .big { text-align: center; font: 800 clamp(40px, 6.4vw, 62px)/1.3 var(--body); padding: 6px 4px 0; }
 #card .big rt { font: 700 17px/1.2 var(--body); }
 #card h2 { margin: 0; font-size: 25px; font-weight: 800; line-height: 1.25; padding-right: 40px; }
@@ -208,7 +212,7 @@ body.scenic #hud, body.scenic #toasts { visibility: hidden; }
 .album { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
 .album figure { margin: 0; background: #fff; border: 1px solid var(--line); padding: 8px 8px 6px; box-shadow: 0 3px 10px rgb(26 33 66 / .12); }
 .album img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
-.album figcaption { font-size: 14px; font-weight: 700; padding-top: 6px; }
+.album figcaption { font-size: 14px; font-weight: 700; padding-top: 6px; line-height: 1.35; } .album small { display: block; color: var(--soft); }
 .line { list-style: none; margin: 0; padding: 0; }
 ol.line { display: block; padding-right: 0; }
 ol.line li { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 0 14px 38px; }
@@ -218,7 +222,7 @@ ol.line li::after { content: ""; position: absolute; left: 4px; top: 22px; width
 ol.line .here::after { border-color: var(--shu); background: var(--shu); box-shadow: 0 0 0 4px #fbd9d4; }
 ol.line b { font-size: 23px; font-weight: 800; line-height: 1.6; } ol.line strong { display: block; font-size: 16px; }
 ol.line p { margin: 2px 0; font-size: 15px; font-weight: 500; line-height: 1.4; } ol.line small { color: var(--soft); font-weight: 700; }
-ol.line .primary { flex: none; min-width: 74px; } ol.line em { flex: none; font-style: normal; font-weight: 800; color: var(--shu); font-size: 14px; max-width: 74px; text-align: center; }
+ol.line .primary { flex: none; min-width: 74px; } ol.line em { flex: none; font-style: normal; font-weight: 800; color: var(--shu); font-size: 14px; max-width: 124px; text-align: center; } ol.line em .plain { display: block; margin-top: 8px; padding: 6px 10px; white-space: normal; color: var(--ink); font-size: 14px; line-height: 1.3; }
 .pick { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); font-weight: 700; }
 .pick small { display: block; color: var(--soft); font-weight: 500; } .pick > div { display: flex; gap: 6px; }
 
@@ -293,10 +297,29 @@ ol.line .primary { flex: none; min-width: 74px; } ol.line em { flex: none; font-
   #bar button { min-width: 58px; height: 50px; padding: 0 6px; }
   #bar button b { font-size: 15px; }
   #talk, #card { bottom: calc(10px + var(--b)); width: calc(100vw - 20px); }
-  #talk { padding: 24px 16px 14px; } .ja { font-size: 21px; }
-  .options { grid-template-columns: 1fr; gap: 8px; } .options button { min-height: 56px; padding: 6px 12px; } .options b { font-size: 18px; line-height: 1.55; }
-  #card { grid-template-columns: 1fr; padding: 14px 16px; } #card h2 { padding: 0; text-align: center; font-size: 21px; } #card .meaning { text-align: center; }
+  #talk .scroll { padding: 24px 16px 14px; } .ja { font-size: 21px; }
+  .options { gap: 8px; } .options button { min-height: 56px; padding: 6px 12px; } .options b { font-size: 18px; line-height: 1.55; }
+  #label { white-space: normal; max-width: calc(100vw - 24px); width: max-content; font-size: 17px; } #label .zekkei { display: table; margin: 0 auto 2px; font-size: 14px; }
+  #card .scroll { padding: 14px 16px; } #card h2 { font-size: 21px; }
   .sheet { padding-left: 18px; padding-right: calc(18px + var(--r)); }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .options { grid-template-columns: 1fr; }
+  #card .scroll { grid-template-columns: 1fr; } #card h2 { padding: 0; } #card .meaning { text-align: center; }
+}
+/* Điện thoại cầm ngang: thấp nên dàn theo bề ngang */
+@media (max-height: 480px) {
+  #talk, #card { bottom: calc(8px + var(--b)); width: min(760px, calc(100vw - 24px)); }
+  .scroll { max-height: calc(100dvh - 36px - var(--t) - var(--b)); }
+  #talk .scroll { padding: 18px 16px 10px; } .who { top: -16px; padding: 8px 12px; font-size: 15px; }
+  .line p { line-height: 1.5; } .ja { font-size: 19px; } .ask { margin-bottom: 8px; font-size: 16px; }
+  .options { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; } .options button { min-height: 50px; padding: 4px 8px; } .options b { font-size: 16px; line-height: 1.5; }
+  .why { margin-top: 8px; padding: 6px 12px; font-size: 15px; } .next { margin-top: 8px; } .next .primary { min-height: 42px; } .next .plain { min-height: 40px; }
+  .slots { min-height: 54px; margin-bottom: 8px; padding: 5px; } .tiles { min-height: 50px; } .tile { min-height: 44px; padding: 2px 12px 4px; font-size: 17px; }
+  #card .scroll { padding: 10px 16px; gap: 2px 20px; } #card .big { font-size: 38px; padding: 0; } #card .big rt { font-size: 13px; } #card h2 { font-size: 20px; } #card .ex { margin-top: 6px; padding-top: 6px; } #card .ex .ja { font-size: 17px; } #card .note { font-size: 14px; line-height: 1.4; }
+  #trip { gap: 10px; padding: 10px; } #trip .lift { width: 90px; height: 110px; } #trip .window { height: 44vh; } #trip .ja { font-size: 22px; line-height: 1.6; }
+  #scene { padding-top: 40px; padding-bottom: calc(10px + var(--b)); gap: 8px; } #scene .ja { font-size: 19px; line-height: 1.5; } #scene .speak { display: none; }
+  .ekimei.big b { font-size: 32px; }
 }
 @media (max-height: 640px) and (min-width: 761px) {
   #title { gap: 10px; } #title h1 { font-size: 46px; } #creator p { display: none; }
