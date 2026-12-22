@@ -16,8 +16,42 @@ glowMaterial.onBeforeCompile = (s) => {
   s.uniforms.uGlow = shared.glow;
   s.fragmentShader = s.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uGlow;')
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vec3(1.0, .82, .56) * uGlow * 1.7;');
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vec3(1.0, .82, .56) * uGlow * mix(.75, 1.7, smoothstep(1.5, 9., length(vViewPosition)));'); // lại gần thì dịu bớt cho thấy lớp giấy
 };
+
+const lensed = new WeakSet<THREE.Material>();
+/**
+ * Khoét một lỗ mờ dần quanh nhân vật trên mọi vật đặc chen vào giữa ống kính và người chơi, và gỡ những gì áp sát ống kính.
+ * Nền đất dưới chân không bị khoét. Không chạy khi ngắm cảnh, chiếu phim hay vẽ ảnh soi nước (`shared.hero.w` = 0).
+ */
+export function seeThrough(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (lensed.has(m) || m.userData.keep || !(m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshToonMaterial || m instanceof THREE.MeshStandardMaterial)) continue;
+      lensed.add(m);
+      const base = m.onBeforeCompile, own = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey, key = own ? m.customProgramCacheKey.bind(m) : () => base.toString();
+      m.customProgramCacheKey = () => `${key()}:lens`;
+      m.onBeforeCompile = (s, r) => {
+        base.call(m, s, r);
+        if (s.fragmentShader.includes('uHero')) return; // vật liệu tự lo phần này (hoa lá, đám đông)
+        s.uniforms.uHero = shared.hero;
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uHero;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          if (uHero.w > .5) {
+            vec3 lensP = -vViewPosition, lensH = (viewMatrix * vec4(uHero.x, uHero.y - .4, uHero.z, 1.)).xyz; float lensL = max(length(lensH), .01), lensT = dot(lensP, lensH) / lensL, lensD = length(lensP);
+            float lensY = cameraPosition.y + dot(lensP, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+            if (lensY > uHero.y - 1. && lensT < lensL && lensD < 16.) {
+              float ring = .2 + .75 * clamp(lensT / lensL, 0., 1.), aside = length(lensP - lensH * (lensT / lensL));
+              float hide = max((1. - smoothstep(ring * .62, ring, aside)) * step(0., lensT) * (1. - smoothstep(lensL - .75, lensL - .45, lensT)), 1. - smoothstep(.5, 1., lensD));
+              if (hide > .004 && hide > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
+            }
+          }`);
+      };
+      m.needsUpdate = true;
+    }
+  });
+}
 
 /** Tính lại pháp tuyến theo từng mặt tam giác. Hình không được có chỉ mục (index). */
 export function facet(g: THREE.BufferGeometry) { g.computeVertexNormals(); return g; }

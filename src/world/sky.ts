@@ -76,7 +76,8 @@ export class Sky {
     this.update(0, new THREE.Vector3());
   }
 
-  get period() { return Math.floor(this.time) % 4; }
+  /** Buổi hiện tại. Màu trời bắt đầu ngả từ 0.72 của mỗi buổi, nên đổi tên buổi ở giữa lúc chuyển màu. */
+  get period() { return Math.floor(this.time + 0.14) % 4; }
   setPeriod(p: number) { this.time = p + 0.05; this.jump = true; }
   /** Đặt ngay không chuyển dần (khi vừa tới một vùng). */
   snap(p: number) { this.time = this.blend = p + 0.05; this.jump = false; }

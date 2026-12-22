@@ -338,6 +338,7 @@ export function terrain({ height, paint, half = 150, seg = 170, warp = 0.5, cent
   });
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, map }));
+  m.material.userData.keep = true; // mặt đất không bao giờ bị khoét (xem seeThrough)
   m.receiveShadow = true;
   return m;
 }
@@ -406,6 +407,7 @@ export function pathMesh(paths: Path[], height: Height, paving: string[] = PAVIN
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = 8;
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.material.userData.keep = true;
   m.receiveShadow = true;
   return m;
 }

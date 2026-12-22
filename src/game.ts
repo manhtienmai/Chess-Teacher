@@ -13,7 +13,7 @@ import { Post } from './render/post';
 import { DETAIL_LAYER, quality } from './render/quality';
 import { $, Left, UI } from './ui/ui';
 import { DECOR, Garden, decorById, type DecorItem } from './world/garden';
-import { FONT, shared } from './world/kit';
+import { FONT, seeThrough, shared } from './world/kit';
 import type { Place, Region, Ride, Spot, Viewpoint } from './world/region';
 import { LINE, regionById, type RegionId } from './world/regions';
 import type Town from './world/regions/town';
@@ -82,6 +82,7 @@ export class Game {
     this.input = new Input($('view'), $('stick'), $('knob'));
     this.input.onKey = (k) => this.key(k);
     this.input.walking = () => this.mode === 'play';
+    this.input.onClick = (touch) => { if (touch && this.mode === 'view') $('scene').classList.toggle('quiet'); };
     this.input.onTap = () => { if (this.mode === 'film') this.endFilm(); };
     addEventListener('resize', () => this.resize());
     this.bindHud();
@@ -110,6 +111,7 @@ export class Game {
 
   private draw() {
     this.renderer.info.reset();
+    if (this.wantPhoto) this.rig.level();
     if (quality.post) this.post.render(this.region.scene, this.rig.camera);
     else { this.renderer.setRenderTarget(null); this.renderer.render(this.region.scene, this.rig.camera); }
     if (this.wantPhoto) { this.wantPhoto = false; this.developPhoto(); }
@@ -118,7 +120,8 @@ export class Game {
   /** Máy yếu: giảm dần độ phân giải, rồi tới hiệu ứng. Chỉ chạy ở chế độ Tự động. */
   private adapt(raw: number) {
     if (document.hidden || raw > 0.5 || this.mode === 'trip' || this.data.settings.graphics !== 'auto' || this.debug.fixed) return;
-    this.slow = clamp(this.slow + (raw > 0.03 ? 1 : -0.6), 0, 80);
+    // Màn hình khóa ở 30 khung/giây (chế độ tiết kiệm pin) không phải là máy yếu
+    this.slow = clamp(this.slow + (raw > 0.037 ? 1 : -0.6), 0, 80);
     if (this.slow < 80) return;
     this.slow = 0;
     if (this.ratio > 1.2) this.ratio = Math.max(1, this.ratio - 0.35);
@@ -128,8 +131,9 @@ export class Game {
     this.resize();
   }
 
+  private applied: SaveData['settings']['graphics'] = 'auto';
   private applyGraphics() {
-    const g = this.data.settings.graphics;
+    const g = this.applied = this.data.settings.graphics;
     quality.tier = g === 'high' ? 2 : g === 'low' ? 0 : this.coarse ? 1 : 2;
     this.ratio = Math.min(devicePixelRatio, g === 'low' ? 1 : this.coarse && g !== 'high' ? 1.5 : 2);
     this.resize();
@@ -216,6 +220,7 @@ export class Game {
     this.garden = null;
     this.region?.dispose();
     const w = this.region = new Build(this.coarse && this.data.settings.graphics !== 'high');
+    seeThrough(w.scene);
     this.here = id;
     this.shadowHome = w.sky.shadowRange;
     w.scene.add(this.player.root);
@@ -261,7 +266,15 @@ export class Game {
     this.ui.trip(to, period);
     this.sound.rail(4.2);
     await wait(500); // để màn hình tàu kịp hiện trước khi máy bận dựng cảnh
-    await this.enter(id);
+    try {
+      await this.enter(id);
+    } catch (e) { // mất mạng, hoặc trang đã cũ so với bản mới trên máy chủ
+      console.error(e);
+      this.ui.arrive();
+      this.setMode('play');
+      this.ui.toast('Không tải được ga này. Hãy kiểm tra mạng rồi thử lại, hoặc tải lại trang.', 6000);
+      return;
+    }
     this.data.region = id;
     if (!this.data.visited.includes(id)) this.data.visited.push(id);
     this.save();
@@ -315,9 +328,9 @@ export class Game {
     this.setMode('play');
     return true;
   }
-  /** Lấy ngay khung hình vừa vẽ, thu nhỏ thành bưu ảnh 16:10. */
+  /** Lấy ngay khung hình vừa vẽ, thu nhỏ thành bưu ảnh ngang hoặc dọc theo màn hình. */
   private developPhoto() {
-    const src = this.renderer.domElement, c = document.createElement('canvas'), w = 560, h = 350;
+    const src = this.renderer.domElement, c = document.createElement('canvas'), [w, h] = src.height > src.width ? [400, 600] : [560, 350];
     c.width = w; c.height = h;
     const k = Math.max(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k;
     c.getContext('2d')!.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
@@ -376,6 +389,7 @@ export class Game {
       await wait((g.seconds ?? 3.4) * 1000);
     }
     this.place(g.to);
+    CONTENT[this.here].afterGate?.(id, this.flags);
     this.areaId = '';
     if (g.say) { this.sound.chime(); this.ui.arrive(); this.setMode('play'); }
   }
@@ -449,10 +463,14 @@ export class Game {
     $('btn-words').addEventListener('click', () => this.openNotebook());
     $('btn-stamps').addEventListener('click', () => this.openStamps());
     $('btn-settings').addEventListener('click', () => this.openSettings());
-    $('btn-jump').addEventListener('click', () => this.jump());
+    // Ngón trái đang giữ cần điều khiển thì trình duyệt không tạo `click` cho ngón thứ hai: nghe thẳng lúc chạm
+    for (const id of ['btn-jump', 'label', 'btn-garden']) {
+      const b = $(id), run = id === 'btn-jump' ? () => this.jump() : id === 'label' ? () => void this.interact() : () => this.openShop();
+      let touched = -1e9;
+      b.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { touched = performance.now(); run(); } });
+      b.addEventListener('click', () => { if (performance.now() - touched > 700) run(); });
+    }
     $('quest').addEventListener('click', () => this.openStamps());
-    $('label').addEventListener('click', () => void this.interact());
-    $('btn-garden').addEventListener('click', () => this.openShop());
     // Bấm chuột xong thì trả bàn phím cho nhân vật, nếu không phím Space sẽ bấm lại nút vừa rồi
     $('hud').addEventListener('click', (e) => { if (e.detail) (e.target as HTMLElement).closest('button')?.blur(); });
   }
@@ -520,12 +538,13 @@ export class Game {
   private arrow = 0;
   /** Việc nên làm tiếp theo và điểm cần tới. */
   private goal(): { text: string; to?: Spot } {
-    const at = (id?: string) => ({ to: this.region.spots.find((s) => s.id === id) });
+    // Người và từ vựng có thể trùng mã (Hana và 花), nên phải tìm theo cả loại
+    const at = (id?: string) => ({ to: this.region.spots.find((s) => s.kind !== 'npc' && s.id === id) }), who = (id: string) => ({ to: this.region.spots.find((s) => s.kind === 'npc' && s.id === id) });
     const c = CONTENT[this.here] ?? { words: [], npcs: [] }, own = c.goal?.({ ...this.flags, hasStamp: this.hasStamp });
-    if (own) return { text: own.text, ...at(own.spot ?? own.npc) };
+    if (own) return { text: own.text, ...(own.npc ? who(own.npc) : at(own.spot)) };
     for (const s of STAMPS.filter((x) => x.region === this.here && !this.hasStamp(x.id))) {
       const n = c.npcs.find((x) => x.stamp === s.id);
-      if (n) return { text: n.goal ?? `Trò chuyện với ${n.vi}`, ...at(n.id) };
+      if (n) return { text: n.goal ?? `Trò chuyện với ${n.vi}`, ...who(n.id) };
     }
     if (this.here === 'town' && !this.data.decor.length) return { text: 'Trang trí khu vườn của bạn', ...at('garden') };
     const left = (kind: Spot['kind'], done: (id: string) => boolean) => this.region.spots.filter((s) => s.kind === kind && !done(s.id)).map((s) => ({ s, d: this.region.distance(this.pos, s) * (s.id === this.aim ? 0.6 : 1) })).sort((a, b) => a.d - b.d);
@@ -551,12 +570,13 @@ export class Game {
     this.aim = g.to?.id ?? '';
     if ($('quest-text').textContent !== g.text) $('quest-text').textContent = g.text;
     if (way) {
-      const n = this.guide.next(this.pos, way), dx = n.x - this.pos.x, dz = n.z - this.pos.z, ang = this.arrow = turn(this.arrow, Math.atan2(dx, -dz) + this.rig.yaw, 0.18);
-      $('quest-arrow').style.transform = `rotate(${ang}rad)`;
+      const n = this.guide.next(this.pos, way), dx = (n?.x ?? 0) - this.pos.x, dz = (n?.z ?? 0) - this.pos.z;
+      if (n) this.arrow = turn(this.arrow, Math.atan2(dx, -dz) + this.rig.yaw, 0.18);
+      $('quest-arrow').style.transform = `rotate(${this.arrow}rad)`;
       // Phải đi thang máy, thuyền hay lối khác trước: nói rõ
-      const by = way === g.to ? '' : this.region.gates.get(way.id)?.vi ?? this.region.rides.get(way.id)?.vi ?? '', t = `${Math.round(n.left)} m${by ? `: ${by}` : ''}`;
+      const by = way === g.to ? '' : this.region.gates.get(way.id)?.vi ?? this.region.rides.get(way.id)?.vi ?? '', t = n ? `${Math.round(n.left)} m${by ? `: ${by}` : ''}` : 'Đang tìm đường…';
       if ($('quest-dist').textContent !== t) $('quest-dist').textContent = t;
-      $('quest-arrow').style.display = '';
+      $('quest-arrow').style.display = n ? '' : 'none';
     } else { $('quest-dist').textContent = ''; $('quest-arrow').style.display = 'none'; }
 
     // Nhãn nổi trên vật ở gần
@@ -574,9 +594,11 @@ export class Game {
     if (spot) {
       const v = new THREE.Vector3(spot.x, spot.y + 0.15, spot.z).project(this.rig.camera), w = el.offsetWidth, h = el.offsetHeight;
       const behind = v.z > 1;
-      const x = clamp(((v.x * (behind ? -1 : 1) + 1) / 2) * innerWidth, w / 2 + 12, innerWidth - w / 2 - 12);
-      const top = innerWidth <= 760 ? $('corner').getBoundingClientRect().bottom + 16 : 90;
-      const y = clamp(((1 - v.y) / 2) * innerHeight, Math.min(h + top, innerHeight - 100), innerHeight - 90);
+      let x = clamp(((v.x * (behind ? -1 : 1) + 1) / 2) * innerWidth, w / 2 + 12, innerWidth - w / 2 - 12), y = clamp(((1 - v.y) / 2) * innerHeight, h + 20, innerHeight - 90);
+      // Không đè lên bảng tên ga, nhiệm vụ và hàng nút: màn hình rộng thì né sang bên, hẹp thì né xuống dưới
+      const corner = $('corner').getBoundingClientRect(), bar = $('bar').getBoundingClientRect(), over = (r: DOMRect) => x - w / 2 < r.right + 8 && x + w / 2 > r.left - 8 && y - h - 10 < r.bottom + 8;
+      if (over(corner) && corner.right + w + 24 < innerWidth) x = Math.max(x, corner.right + 12 + w / 2);
+      for (const r of [corner, bar]) if (over(r)) y = Math.min(r.bottom + h + 20, innerHeight - 20);
       el.style.transform = `translate(${x - w / 2}px, ${y - h - 10}px)`;
     }
   }
@@ -734,10 +756,9 @@ export class Game {
     this.openSheet(() => this.ui.stampBook(this.album));
   }
   private openSettings() {
-    const before = this.data.settings.graphics;
     this.openSheet(() => this.ui.settings(() => {
       this.sound.music = this.data.settings.music; this.sound.voice = this.data.settings.voice;
-      if (this.data.settings.graphics !== before || quality.tier === 0) this.applyGraphics();
+      if (this.data.settings.graphics !== this.applied) this.applyGraphics();
       this.save();
     }, () => { wipe(); location.reload(); }));
   }

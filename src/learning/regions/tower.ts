@@ -119,5 +119,6 @@ export const tower: RegionContent = {
   words, npcs,
   afterInspect: (w, t) => { if (ALOFT.includes(w.id)) t.setFlag('tower:aloft'); return null; },
   // Lời chia tay của Aoi là "lên trên nhé": nhiệm vụ kế tiếp đưa người chơi vào thang máy ngay sau lưng cô
+  afterGate: (id, t) => { if (id === 'g-up') t.setFlag('tower:aloft'); },
   goal: (t) => (t.hasStamp('tawa') && !t.flag('tower:aloft') ? { text: 'Vào thang máy cạnh Aoi, lên đài quan sát 150 m', spot: 'g-up' } : null),
 };

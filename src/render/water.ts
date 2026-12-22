@@ -123,6 +123,8 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
 
     this.busy = true;
+    const following = shared.hero.value.w;
+    shared.hero.value.w = 0; // ảnh soi nước không khoét lỗ quanh nhân vật
     const target = r.getRenderTarget(), shadows = r.shadowMap.autoUpdate;
     this.visible = false;
     r.shadowMap.autoUpdate = false;
@@ -132,6 +134,7 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     r.clear();
     r.render(scene, c);
     this.visible = true;
+    shared.hero.value.w = following;
     r.shadowMap.autoUpdate = shadows;
     r.setRenderTarget(target);
     u.uHas.value = 1;

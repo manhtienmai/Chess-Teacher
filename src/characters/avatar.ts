@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { damp, turn } from '../core/math';
+import { shared } from '../world/kit';
 
 export type HairStyle = 'short' | 'bob' | 'long' | 'bun';
 export type Outfit = 'yukata' | 'hakama' | 'hoodie';
@@ -19,6 +20,10 @@ const ramp = (() => {
 /** Mọi bộ phận sau khi gộp dùng chung một vật liệu tô theo màu đỉnh. */
 const baked = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, side: THREE.DoubleSide });
 baked.userData.shared = true;
+baked.onBeforeCompile = (s) => { // đêm xuống, người vẫn giữ sắc da và màu áo thay vì xám xịt
+  s.uniforms.uGlow = shared.glow;
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.3, .2, .14) * uGlow;');
+};
 
 const mat = (c: THREE.ColorRepresentation) => new THREE.MeshToonMaterial({ color: c, gradientMap: ramp });
 const V2 = (x: number, y: number) => new THREE.Vector2(x, y);

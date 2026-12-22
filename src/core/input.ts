@@ -12,6 +12,9 @@ export class Input {
   private pinch = 0;
   onKey: (code: string) => void = () => {};
   onTap: () => void = () => {};
+  /** Chạm hoặc bấm nhanh, không kéo. */
+  onClick: (touch: boolean) => void = () => {};
+  private down = { x: 0, y: 0, t: 0 };
   /** Có đang đi lại được không. Nếu không, nửa trái màn hình cảm ứng cũng dùng để xoay. */
   walking: () => boolean = () => true;
 
@@ -28,6 +31,7 @@ export class Input {
 
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
+      this.down = { x: e.clientX, y: e.clientY, t: performance.now() };
       this.onTap();
       if (e.pointerType === 'touch' && this.walking() && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.35 && this.stick.id < 0) {
         this.stick = { x: 0, y: 0, id: e.pointerId, ox: e.clientX, oy: e.clientY };
@@ -58,7 +62,7 @@ export class Input {
       this.drags.delete(e.pointerId);
       this.pinch = 0;
     };
-    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointerup', (e) => { end(e); if (performance.now() - this.down.t < 350 && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 9) this.onClick(e.pointerType === 'touch'); });
     canvas.addEventListener('pointercancel', end);
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.look.zoom += clamp(e.deltaY, -100, 100) * 0.006; }, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());

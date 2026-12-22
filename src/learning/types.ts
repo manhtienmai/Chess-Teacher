@@ -55,6 +55,8 @@ export interface RegionContent {
   npcs: NpcSpec[];
   /** Chạy sau khi người chơi đóng thẻ của một từ. Trả về lời nhắn nếu có. */
   afterInspect?: (word: Word, t: Flags) => string | null;
+  /** Chạy khi người chơi vừa qua một cửa hay thang máy. */
+  afterGate?: (gate: string, t: Flags) => void;
   /** Ghi đè nhiệm vụ đang hiển thị. */
   goal?: (t: Flags & { hasStamp(id: StampId): boolean }) => { text: string; npc?: string; /** Mã một điểm tương tác bất kỳ của vùng (từ, thang máy, thuyền, điểm ngắm). */ spot?: string } | null;
 }

@@ -42,7 +42,7 @@ export type V3 = [number, number, number];
 export interface Place { x: number; z: number; yaw: number; level?: number; pitch?: number }
 
 /** Cửa, thang máy: đưa người chơi tới chỗ khác trong cùng vùng. */
-export interface Gate { id: string; ja: string; romaji: string; vi: string; to: Place; /** Câu thông báo khi đi, ví dụ thang máy. */ say?: { ja: string; romaji: string; vi: string }; seconds?: number }
+export interface Gate { id: string; ja: string; romaji: string; vi: string; to: Place; /** Câu thông báo khi đi, ví dụ thang máy. */ say?: { ja: string; romaji: string; vi: string }; seconds?: number; /** Đi bộ chứ không phải thang máy. */ foot?: boolean }
 
 /** Chuyến đi ngắm cảnh (thuyền, cáp treo). Người chơi ngồi trên `object` đang chạy dọc `curve`. */
 export interface Ride {
@@ -94,6 +94,8 @@ export abstract class Region {
   readonly petals: Petals;
   protected colliders: Collider[] = [];
   protected posts: { x: number; z: number; r: number; level?: number }[] = [];
+  /** Khối chỉ chặn camera: mái hiên, lồng đèn lớn, tàu đang đậu. */
+  private veils: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number; level: number }[] = [];
   /** Đèn lồng, cột đèn mảnh: không cản bước chân, nhưng camera cần lách qua. */
   private slim: { x: number; z: number; r: number; level?: number }[] = [];
   private sparkles: THREE.Points | null = null;
@@ -157,6 +159,11 @@ export abstract class Region {
     if (k.lamps.length) { this.glows(k.lamps); this.slim.push(...k.lamps.map((l) => ({ x: l.p.x, z: l.p.z, r: 0.2, level }))); }
     return g;
   }
+  /**
+   * Khối mà camera không được chui vào nhưng người vẫn đi qua được: lồng đèn treo, mái hiên, dù, mái đình.
+   * Còn đủ chỗ bên dưới (`y0`) thì camera hạ xuống chui qua, không thì dừng lại phía trước. Độ cao tính theo thế giới.
+   */
+  protected veil(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, level = 0) { const v = { x0, x1, y0, y1, z0, z1, level }; this.veils.push(v); return v; }
   addPost(x: number, z: number, r: number, level = 0) { const p = { x, z, r, level }; this.posts.push(p); return () => { this.posts = this.posts.filter((q) => q !== p); }; }
 
   private pointTexture() {
@@ -207,10 +214,12 @@ export abstract class Region {
     this.sparkles.frustumCulled = false;
     this.sparkles.renderOrder = 5;
     this.sparkles.layers.set(DETAIL_LAYER);
+    this.sparkles.visible = this.markers;
     this.scene.add(this.sparkles);
   }
   /** Ẩn các dấu hiệu trò chơi khi đang ngắm cảnh. */
-  setMarkers(on: boolean) { if (this.sparkles) this.sparkles.visible = on; }
+  setMarkers(on: boolean) { this.markers = on; if (this.sparkles) this.sparkles.visible = on; }
+  private markers = true;
 
   /** Đẩy vị trí mới ra khỏi vật cản. `from` là vị trí trước đó. */
   resolve(from: { x: number; z: number }, to: { x: number; z: number }) {
@@ -253,10 +262,18 @@ export abstract class Region {
    * gặp tường thì dừng lại phía trước; tường thấp ở quá sát lưng thì nâng camera nhìn qua đầu tường.
    */
   cameraRoom(origin: THREE.Vector3, dir: THREE.Vector3, want: number): number {
-    const steps = 24, M = 0.4;
+    const steps = 24, M = 0.3; // nhỏ hơn bán kính thân người, để bức tường mình đang chạm vai không tính là vật cản
     for (let i = 1; i <= steps; i++) {
       const t = (want * i) / steps, x = origin.x + dir.x * t, z = origin.z + dir.z * t;
+      for (const v of this.veils) {
+        if (v.level !== this.level || x < v.x0 - M || x > v.x1 + M || z < v.z0 - M || z > v.z1 + M) continue;
+        const y = origin.y + dir.y * t, under = (v.y0 - 0.35 - origin.y) / t;
+        if (y < v.y0 - 0.3 || y > v.y1 + 0.3 || (origin.y > v.y0 && origin.y < v.y1 && t < 0.5)) continue;
+        if (origin.y < v.y0 && under > -0.12) { dir.y = Math.min(dir.y, under); continue; }
+        return Math.max(0.6, (want * (i - 1)) / steps);
+      }
       for (const c of this.colliders) {
+        if (Math.max(c.x1 - c.x0, c.z1 - c.z0) < 0.9) continue; // cột mảnh: lách qua (sidestep) chứ không dừng
         if (x < c.x0 - M || x > c.x1 + M || z < c.z0 - M || z > c.z1 + M || (c.level ?? 0) !== this.level || origin.y + dir.y * t > c.h + 0.3) continue;
         const low = c.h < origin.y + 1;
         if (low && (c.h < origin.y - 0.15 || Math.max(c.x1 - c.x0, c.z1 - c.z0) < 2.4)) continue; // ghế, quầy, đồ vật nhỏ: không che được người
@@ -269,22 +286,44 @@ export abstract class Region {
     return want;
   }
 
+  private thin: { x: number; z: number; r: number; level?: number }[] = [];
+  private known = -1;
   /** Góc cần lách sang để cột đèn, thân cây, người đứng yên không chắn giữa camera và nhân vật. `was`: góc đang lách, để không đổi bên liên tục. */
   sidestep(origin: THREE.Vector3, dir: THREE.Vector3, room: number, was = 0): number {
     const flat = Math.hypot(dir.x, dir.z);
     if (flat < 0.4) return 0;
     const ux = dir.x / flat, uz = dir.z / flat;
     let out = 0;
-    for (const list of [this.posts, this.slim]) for (const p of list) {
-      if (p.r > 0.6 || (p.level ?? 0) !== this.level) continue;
+    if (this.known !== this.colliders.length) { // cột vuông khai bằng khối va chạm cũng lách như cột tròn
+      this.known = this.colliders.length;
+      this.thin = this.colliders.filter((c) => c.h > 1.6 && Math.max(c.x1 - c.x0, c.z1 - c.z0) < 0.9).map((c) => ({ x: (c.x0 + c.x1) / 2, z: (c.z0 + c.z1) / 2, r: Math.max(c.x1 - c.x0, c.z1 - c.z0) / 2, level: c.level }));
+    }
+    for (const list of [this.posts, this.slim, this.thin]) for (const p of list) {
+      if (p.r > 0.9 || (p.level ?? 0) !== this.level) continue;
       const dx = p.x - origin.x, dz = p.z - origin.z, along = dx * ux + dz * uz;
       if (along < 0.75 || along > room * flat + 0.4) continue;
       const side = dx * uz - dz * ux, need = p.r + 0.4;
       if (Math.abs(side) >= need) continue;
-      const away = Math.abs(side) < 0.12 && was ? Math.sign(was) : side > 0 ? -1 : 1, turn = Math.min(0.7, Math.atan((need - side * -away) / along));
+      const away = Math.abs(side) < 0.12 && was ? Math.sign(was) : side > 0 ? -1 : 1, turn = Math.min(0.5, Math.atan((need - side * -away) / along));
       if (turn > Math.abs(out)) out = away * turn;
     }
     return out;
+  }
+
+  /** Từ `eye` nhìn tới `head` có bị cột, thân cây, tượng hay tường che không. */
+  hidden(eye: THREE.Vector3, head: THREE.Vector3): boolean {
+    const dx = head.x - eye.x, dz = head.z - eye.z, l = Math.hypot(dx, dz);
+    if (l < 0.3) return false;
+    for (const list of [this.posts, this.slim]) for (const p of list) {
+      if ((p.level ?? 0) !== this.level) continue;
+      const along = ((p.x - eye.x) * dx + (p.z - eye.z) * dz) / l, side = Math.abs((p.x - eye.x) * dz - (p.z - eye.z) * dx) / l;
+      if (along > -0.3 && along < l - 0.55 && side < p.r + 0.2) return true;
+    }
+    return this.colliders.some((c) => {
+      if ((c.level ?? 0) !== this.level || c.h < Math.min(eye.y, head.y) - 0.6) return false;
+      for (let t = 0.05; t < 1 - 0.5 / l; t += 0.08) { const x = eye.x + dx * t, z = eye.z + dz * t, y = eye.y + (head.y - eye.y) * t; if (y < c.h + 0.9 && x > c.x0 - 0.1 && x < c.x1 + 0.1 && z > c.z0 - 0.1 && z < c.z1 + 0.1) return true; }
+      return false;
+    });
   }
 
   nearest(p: { x: number; z: number }): Spot | null {

@@ -62,6 +62,7 @@ export class UI {
 
   // ——— Hội thoại ———
   private box(who: string, html: string): HTMLElement {
+    if (matchMedia('(pointer: coarse)').matches) html = html.replace(/nhấn phím E|nhấn E/g, 'chạm vào nhãn').replace(/(nhấn|bấm) Esc/g, 'chạm nút ✕');
     const t = $('talk');
     t.hidden = false;
     t.innerHTML = `${who ? `<div class="who">${ruby(who)}</div>` : ''}${closeBtn('Rời cuộc trò chuyện')}<div class="scroll">${html}</div>`;
@@ -82,13 +83,13 @@ export class UI {
     f(new Left());
     return true;
   }
-  endTalk() { $('talk').hidden = true; }
+  endTalk() { $('talk').hidden = true; $('talk').replaceChildren(); }
   /** Phím E, Space hoặc Enter. */
   next() { if (this.advance) { this.sound.tap(); this.advance(); return true; } return false; }
   /** Phím số để chọn đáp án. */
   pick(n: number) {
-    const open = !$('sheet').hidden ? $('sheet') : $('talk');
-    open.querySelectorAll<HTMLButtonElement>('.options button, .tiles .tile')[n]?.click();
+    const open = [$('sheet'), $('talk')].find((e) => !e.hidden);
+    open?.querySelectorAll<HTMLButtonElement>('.options button, .tiles .tile')[n]?.click();
   }
 
   say(who: string, l: Line, hideVi: boolean): Promise<void> {
@@ -165,7 +166,7 @@ export class UI {
           return;
         }
         slots.classList.add('yes');
-        slots.querySelectorAll('button').forEach((b) => (b.disabled = false));
+        slots.querySelectorAll('button').forEach((b) => (b.disabled = true));
         pool.remove();
         this.sound.good();
         this.voice(result.ja);
@@ -261,7 +262,7 @@ export class UI {
       <h3>Sakuramachi</h3><div class="stamps">${STAMPS.filter((s) => s.region === 'town').map(mark).join('')}</div>
       <h3>Danh thắng</h3><div class="stamps">${STAMPS.filter((s) => s.region !== 'town').map(mark).join('')}</div>
       <h3>Bưu ảnh của bạn</h3>
-      ${cards.length ? `<div class="album">${cards.map(([, p]) => `<figure><img src="${p.src}" alt=""><figcaption>${p.vi}<small>${p.place}</small></figcaption></figure>`).join('')}</div>` : '<p>Đến một điểm ngắm cảnh có bảng 絶景 và bấm Chụp ảnh để có bưu ảnh đầu tiên.</p>'}`);
+      ${cards.length ? `<div class="album">${cards.map(([, p]) => `<figure><img loading="lazy" src="${p.src}" alt=""><figcaption>${p.vi}<small>${p.place}</small></figcaption></figure>`).join('')}</div>` : '<p>Đến một điểm ngắm cảnh có bảng 絶景 và bấm Chụp ảnh để có bưu ảnh đầu tiên.</p>'}`);
   }
 
   // ——— Bản đồ tuyến ———
@@ -287,7 +288,7 @@ export class UI {
   gateScreen(g: Gate) {
     const t = $('trip');
     t.dataset.sky = 'gate';
-    t.innerHTML = `<div class="lift" aria-hidden="true"><i></i><i></i></div><div class="notice"><p class="ja" lang="ja">${ruby(g.say!.ja)}</p><p class="romaji">${g.say!.romaji}</p><p class="vi">${g.say!.vi}</p></div>`;
+    t.innerHTML = `${g.foot ? '<div class="foot" lang="ja"><ruby>徒歩<rt>とほ</rt></ruby></div>' : '<div class="lift" aria-hidden="true"><i></i><i></i></div>'}<div class="notice"><p class="ja" lang="ja">${ruby(g.say!.ja)}</p><p class="romaji">${g.say!.romaji}</p><p class="vi">${g.say!.vi}</p></div>`;
     t.hidden = false;
     t.classList.remove('gone');
     this.voice(g.say!.ja);
@@ -308,7 +309,8 @@ export class UI {
     const s = $('scene');
     s.innerHTML = `<div class="caption">${speakBtn(v.ja)}<div><p class="ja" lang="ja">${ruby(v.ja)}</p><p class="romaji">${v.romaji}</p><p class="vi">${v.vi}</p></div></div>
       <div class="tools">${times(period, v.best)}
-      <button class="primary" type="button" data-a="photo">Chụp ảnh</button><button class="plain" type="button" data-a="close">Rời đi</button></div>`;
+      <button class="primary" type="button" data-a="photo">Chụp ảnh</button><button class="plain leave" type="button" data-a="close" aria-label="Rời đi"><span>Rời đi</span></button></div>`;
+    s.classList.remove('quiet');
     s.hidden = false;
     this.pickTime(s, on.time);
     s.querySelector('[data-a=photo]')!.addEventListener('click', on.photo);
@@ -321,6 +323,7 @@ export class UI {
   rideBar(r: Ride, period: number, onTime: (p: number) => void, onLeave: () => void) {
     const s = $('scene');
     s.innerHTML = `<div class="caption">${speakBtn(r.ja)}<div><p class="ja" lang="ja">${ruby(r.ja)}</p><p class="romaji">${r.romaji}</p><p class="vi">${r.vi}</p></div></div><div class="tools"><span>Kéo để ngắm xung quanh</span>${times(period)}<button class="plain" type="button" data-a="close"><kbd>E</kbd>Xuống</button></div>`;
+    s.classList.remove('quiet');
     s.hidden = false;
     this.pickTime(s, onTime);
     s.querySelector('[data-a=close]')!.addEventListener('click', onLeave);
@@ -368,7 +371,7 @@ export class UI {
     const p = this.openSheet(`<h2><span lang="ja">わたしの庭</span>Vườn của bạn</h2>
       <p>Bạn có ${this.data.petals} cánh hoa. Khám phá từ mới, trả lời đúng và ôn tập để có thêm.</p>
       <div class="shop">${items.map((d) => `<button type="button" data-id="${d.id}" ${d.cost > this.data.petals ? 'disabled' : ''}><b lang="ja">${ruby(d.ja)}</b><span>${d.vi}</span><em>${d.cost} cánh hoa</em></button>`).join('')}</div>
-      <p style="margin-top:16px">Muốn cất một món đã đặt, lại gần nó rồi nhấn E.</p>`);
+      <p style="margin-top:16px">Muốn cất một món đã đặt, lại gần nó rồi ${matchMedia('(pointer: coarse)').matches ? 'chạm vào nhãn' : 'nhấn E'}.</p>`);
     $('sheet').querySelectorAll<HTMLButtonElement>('.shop button').forEach((b) => b.addEventListener('click', () => { onPick(items.find((d) => d.id === b.dataset.id)!); }));
     return p;
   }
