@@ -72,6 +72,8 @@ src/
 
 Ngân sách mỗi khung hình (tính cả bóng đổ và ảnh soi nước): tối đa 750 lệnh vẽ và 1,8 triệu tam giác trên máy tính; 420 lệnh và 900 nghìn tam giác trên điện thoại.
 
+Những gì đã làm, chưa làm và nên làm tiếp: xem [docs/TIEN-DO.md](docs/TIEN-DO.md).
+
 ## Giới hạn hiện tại
 
 - Tiến trình lưu trong trình duyệt đang dùng, chưa đồng bộ giữa các máy.
