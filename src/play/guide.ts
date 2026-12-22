@@ -32,8 +32,6 @@ export class Guide {
   private open = new Heap();
   private seen = new Map<number, Node>();
   private walk = new Map<string, number>();
-  /** Lần đầu chỉ chọn lối rộng rãi; không có thì mới chấp nhận chỗ chật phải lách. */
-  private tight = false;
   private path: { x: number; z: number; left: number }[] = [];
   private at = 0;
   private busy = false;
@@ -48,20 +46,25 @@ export class Guide {
     for (let i = 1; i <= n && most <= limit; i++) {
       const x = a.x + ((b.x - a.x) * i) / n, z = a.z + ((b.z - a.z) * i) / n, to = { x, z };
       this.region.resolve(from, to);
-      most = Math.max(most, Math.hypot(to.x - x, to.z - z));
+      const off = Math.hypot(to.x - x, to.z - z);
+      if (off > 0.06) { // bị đẩy: thử lần nữa, nếu còn xê dịch là đang kẹt giữa hai vật
+        const again = { x: to.x, z: to.z };
+        this.region.resolve(to, again);
+        if (Math.hypot(again.x - to.x, again.z - to.z) > 0.03) return Infinity;
+      }
+      most = Math.max(most, off);
       from = to;
     }
     return most;
   }
-  private free(a: Node, x: number, z: number) {
+  /** Giá của một bước: lối rộng rãi tính đúng quãng đường, chỗ chật phải lách tính gấp sáu, không qua được thì vô cực. */
+  private cost(a: Node, x: number, z: number, length: number) {
     const k = `${Math.round(a.x / CELL)},${Math.round(a.z / CELL)},${Math.round(x / CELL)},${Math.round(z / CELL)}`;
     let d = this.walk.get(k);
     if (d === undefined) this.walk.set(k, d = this.drift(a, { x, z }, 0.34));
-    return d <= (this.tight ? 0.34 : 0.06);
+    return d <= 0.06 ? length : d <= 0.34 ? length * 6 : Infinity;
   }
-  private origin = { x: 0, z: 0 };
-  private start(x: number, z: number) { this.tight = false; this.origin = { x, z }; this.begin(x, z); }
-  private begin(x: number, z: number) {
+  private start(x: number, z: number) {
     this.open = new Heap(); this.seen.clear(); this.path = []; this.at = 0; this.aim = null; this.busy = true;
     const n: Node = { x: Math.round(x / CELL) * CELL, z: Math.round(z / CELL) * CELL, g: 0, f: 0, from: null, done: false };
     this.open.push(n); this.seen.set(this.key(n.x, n.z), n);
@@ -77,21 +80,22 @@ export class Guide {
       if (this.seen.size > 60000) break;
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
         if (!dx && !dz) continue;
-        const x = n.x + dx * CELL, z = n.z + dz * CELL, k = this.key(x, z), g = n.g + CELL * (dx && dz ? 1.414 : 1), old = this.seen.get(k);
-        if (old && (old.done || old.g <= g)) continue;
-        if (!this.free(n, x, z)) continue;
+        const x = n.x + dx * CELL, z = n.z + dz * CELL, k = this.key(x, z), step = CELL * (dx && dz ? 1.414 : 1), old = this.seen.get(k);
+        if (old && (old.done || old.g <= n.g + step)) continue;
+        const g = n.g + this.cost(n, x, z, step);
+        if (g === Infinity || (old && old.g <= g)) continue;
         const f = g + Math.hypot(x - goal.x, z - goal.z) * 1.15, m: Node = { x, z, g, f, from: n, done: false };
         this.seen.set(k, m); this.open.push(m);
       }
     }
-    if (!this.tight) { this.tight = true; const o = this.origin; this.begin(o.x, o.z); return; }
     this.busy = false; // không có lối: dùng đường chim bay
   }
   private finish(end: Node) {
     const list: Node[] = [];
     for (let n: Node | null = end; n; n = n.from) list.push(n);
     list.reverse();
-    this.path = list.map((n) => ({ x: n.x, z: n.z, left: end.g - n.g }));
+    this.path = list.map((n) => ({ x: n.x, z: n.z, left: 0 }));
+    for (let i = this.path.length - 2; i >= 0; i--) { const a = this.path[i], b = this.path[i + 1]; a.left = b.left + Math.hypot(a.x - b.x, a.z - b.z); }
     this.busy = false;
     this.seen.clear();
   }
@@ -108,7 +112,7 @@ export class Guide {
     for (let i = Math.max(0, this.at - 6); i < Math.min(this.path.length, this.at + 24); i++) { const d = Math.hypot(this.path[i].x - p.x, this.path[i].z - p.z); if (d < bd) { bd = d; best = i; } }
     if (bd > 7) { this.start(p.x, p.z); return straight; } // đi lạc khỏi lối cũ: tìm lại
     // Nhìn tới điểm xa nhất trên lối mà từ đây đi thẳng được, để không bị mắc góc tường
-    if (best !== this.at || !this.aim || Math.hypot(this.aim.x - p.x, this.aim.z - p.z) < 1.4) {
+    if (best !== this.at || !this.aim || Math.hypot(this.aim.x - p.x, this.aim.z - p.z) < 0.4) {
       const end = Math.min(this.path.length - 1, best + 9);
       let i = best;
       while (i < end && this.drift(p, this.path[i + 1], 0.12) <= 0.12) i++;
