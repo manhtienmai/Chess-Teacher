@@ -151,7 +151,7 @@ export class Game {
     const s = this.view?.shadow ?? this.shadowHome, f = this.rig.forward();
     w.sky.shadowRange = s;
     const eye = this.rig.position, base = this.view || this.mode === 'film' ? eye : this.pos;
-    w.update(dt, this.pos, base.clone().addScaledVector(f, s * 0.62).setY(this.view ? w.height(eye.x, eye.z) : this.pos.y), eye);
+    w.update(dt, this.pos, base.clone().addScaledVector(f, s * 0.62).setY(this.view && !w.level ? w.height(eye.x, eye.z) : this.pos.y), eye);
     if (this.mode === 'play') this.hud();
     const night = w.sky.period === 3;
     this.sound.night = w.sky.period >= 2;
@@ -192,15 +192,15 @@ export class Game {
     if (this.mode === 'film') { r.updateFilm(dt); if (r.filmDone) this.endFilm(); return; }
     if (this.view) { r.updateView(dt, look); return; }
     if (this.talkTo) { r.updateTalk(dt, this.region, this.pos, this.npcs.get(this.talkTo)!.pos); return; }
-    r.orbit(look, 0.6, this.region.level ? 7 : 14);
+    r.orbit(look, 0.6, this.region.cameraMax());
     if (this.riding) r.updateFollow(dt, this.region, this.pos, Infinity, 30);
     else r.updateFollow(dt, this.region, this.pos, Infinity, this.mode === 'play' ? 14 : 3.6);
   }
 
   // ——— Vùng đất ———
   /** Dỡ vùng cũ, dựng vùng mới và đặt người chơi vào ga. */
-  private async enter(id: RegionId) {
-    const { default: Build } = await regionById[id].load();
+  private async enter(id: RegionId, stage?: new (lite: boolean) => Region) {
+    const Build = stage ?? (await regionById[id].load()).default;
     this.region?.scene.remove(this.player.root);
     for (const n of this.npcs.values()) n.av.release();
     this.npcs.clear();
@@ -210,7 +210,7 @@ export class Game {
     this.here = id;
     this.shadowHome = w.sky.shadowRange;
     w.scene.add(this.player.root);
-    if (id === 'town') this.garden = new Garden(w, this.data.decor);
+    if (id === 'town' && !stage) this.garden = new Garden(w, this.data.decor);
     for (const c of w.npcs) {
       const spec = npcById.get(c.id);
       if (!spec) { console.warn('NPC chưa có lời thoại:', c.id); continue; }
@@ -244,7 +244,7 @@ export class Game {
   }
 
   private async travel(id: RegionId) {
-    if (this.mode !== 'play' || id === this.here) return;
+    if (!['play', 'sheet'].includes(this.mode) || id === this.here) return;
     const to = regionById[id], t0 = performance.now(), period = this.region.sky.period;
     this.setMode('trip');
     this.ui.trip(to, period);
@@ -492,13 +492,13 @@ export class Game {
     $('btn-stamps').querySelector('small')!.textContent = `${this.data.stamps.length}/${STAMPS.length} dấu`;
     this.markWords();
   }
-  private markWords() { this.region?.setUndiscovered(CONTENT[this.here].words.filter((w) => !(w.id in this.data.words)).map((w) => w.id)); }
+  private markWords() { this.region?.setUndiscovered((CONTENT[this.here]?.words ?? []).filter((w) => !(w.id in this.data.words)).map((w) => w.id)); }
 
   private hasStamp = (id: SaveData['stamps'][number]) => this.data.stamps.includes(id);
 
   private goal(): { text: string; x?: number; z?: number } {
     const at = (id: string) => { const n = this.npcs.get(id); return n && n.level === this.region.level ? { x: n.pos.x, z: n.pos.z } : {}; };
-    const c = CONTENT[this.here], own = c.goal?.({ ...this.flags, hasStamp: this.hasStamp });
+    const c = CONTENT[this.here] ?? { words: [], npcs: [] }, own = c.goal?.({ ...this.flags, hasStamp: this.hasStamp });
     if (own) return { text: own.text, ...(own.npc ? at(own.npc) : {}) };
     for (const s of STAMPS.filter((x) => x.region === this.here && !this.hasStamp(x.id))) {
       const n = c.npcs.find((x) => x.stamp === s.id);
@@ -751,6 +751,8 @@ export class Game {
       if (period !== undefined) this.region.sky.snap(period);
       this.refresh(); this.setMode('play');
     },
+    /** Dựng một lớp Region bất kỳ làm sân khấu thử. */
+    stage: async (R: new (lite: boolean) => Region) => { await this.enter('town', R); this.setMode('play'); },
     go: (x: number, z: number, yaw = 0, pitch = 0.2, dist = 6.4, level = 0) => { this.place({ x, z, yaw, level }); this.rig.pitch = pitch; this.rig.dist = dist; },
     time: (p: number) => { this.region.sky.snap(p); },
     /** Camera tự do: giống hệt một điểm ngắm. */

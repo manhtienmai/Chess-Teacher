@@ -103,6 +103,8 @@ export abstract class Region {
   abstract area(x: number, z: number): Area;
   /** Độ cao nơi đặt chân, tính cả cầu, bậc thềm, đài quan sát (`this.level`). */
   ground(x: number, z: number): number { return this.height(x, z); }
+  /** Camera được lùi xa nhân vật tối đa bao nhiêu mét. */
+  cameraMax(): number { return this.level ? 4.5 : 14; }
   /** Chất liệu dưới chân, để chọn tiếng bước. */
   surface(_x: number, _z: number): 'stone' | 'wood' | 'grass' { return 'stone'; }
   /** Lượng cánh hoa rơi 0..1 quanh người chơi. */
@@ -166,7 +168,7 @@ export abstract class Region {
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: { uMap: { value: this.pointTexture() }, uGlow: shared.glow, uScale: shared.pointScale, uColor: { value: new THREE.Color(color) }, uPower: { value: power } },
-      vertexShader: 'attribute float aSize; uniform float uScale; void main(){ vec4 v=modelViewMatrix*vec4(position,1.); gl_PointSize=min(aSize*uScale/-v.z,uScale*.6); gl_Position=projectionMatrix*v; gl_Position.z-=.004*gl_Position.w; }',
+      vertexShader: 'attribute float aSize; uniform float uScale; void main(){ vec4 v=modelViewMatrix*vec4(position,1.); gl_PointSize=min(aSize*uScale/-v.z,uScale*.6); v.xyz*=1.-min(aSize*.3,.9)/max(-v.z,1.); gl_Position=projectionMatrix*v; }',
       fragmentShader: 'uniform sampler2D uMap; uniform float uGlow,uPower; uniform vec3 uColor; void main(){ float a=texture2D(uMap,gl_PointCoord).a; gl_FragColor=vec4(uColor*a*uGlow*uPower,1.); }',
     });
     const pts = new THREE.Points(g, mat);
@@ -205,6 +207,12 @@ export abstract class Region {
   resolve(from: { x: number; z: number }, to: { x: number; z: number }) {
     const L = this.level;
     if (L === 0) { to.x = clamp(to.x, this.limits.x0, this.limits.x1); to.z = clamp(to.z, this.limits.z0, this.limits.z1); }
+    // Vách dựng đứng: trượt dọc theo chân vách thay vì leo thẳng lên
+    if (this.steep(from, to)) {
+      if (!this.steep(from, { x: to.x, z: from.z })) to.z = from.z;
+      else if (!this.steep(from, { x: from.x, z: to.z })) to.x = from.x;
+      else { to.x = from.x; to.z = from.z; }
+    }
     for (let pass = 0; pass < 2; pass++) {
       this.confine(from, to);
       let { x, z } = to;
@@ -221,6 +229,14 @@ export abstract class Region {
       to.x = x; to.z = z;
     }
     this.confine(from, to);
+  }
+
+  /** Phía trước 0,6 m có vách cao quá hông hoặc hố sâu hay không. */
+  private steep(from: { x: number; z: number }, to: { x: number; z: number }) {
+    const dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz);
+    if (l < 1e-5) return false;
+    const rise = this.ground(from.x + (dx / l) * 0.6, from.z + (dz / l) * 0.6) - this.ground(from.x, from.z);
+    return rise > 0.95 || rise < -2.2;
   }
 
   /** Khoảng cách camera tối đa trước khi đâm vào nhà. */
@@ -260,6 +276,7 @@ export abstract class Region {
       const m = o as THREE.Mesh;
       if (m.geometry) geos.add(m.geometry);
       if (m.material) for (const x of Array.isArray(m.material) ? m.material : [m.material]) mats.add(x);
+      if (m.customDepthMaterial) mats.add(m.customDepthMaterial);
       if (o instanceof THREE.InstancedMesh) o.dispose();
       if (o instanceof THREE.Light) o.dispose();
       if ('rt' in o) (o as unknown as { dispose(): void }).dispose();

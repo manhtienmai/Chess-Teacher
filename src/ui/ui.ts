@@ -223,10 +223,16 @@ export class UI {
     const known = WORDS.filter((w) => w.id in this.data.words);
     const row = (w: Word) => w.id in this.data.words
       ? `<li>${speakBtn(w.ja)}<div><b lang="ja">${ruby(w.ja)}</b><p>${w.vi} <span class="romaji">${w.romaji}</span></p></div><span class="level" title="Mức nhớ">${[1, 2, 3].map((n) => `<i class="${this.data.words[w.id] >= n ? 'on' : ''}"></i>`).join('')}</span></li>`
-      : `<li class="lost">Chưa khám phá${hints.has(w.id) ? `: ${hints.get(w.id)}` : ''}</li>`;
+      : '';
+    /** Gộp từ chưa gặp theo khu vực, để biết nên đi đâu tìm. */
+    const lost = (list: Word[]) => {
+      const by = new Map<string, number>();
+      for (const w of list) { const k = hints.get(w.id) ?? ''; by.set(k, (by.get(k) ?? 0) + 1); }
+      return [...by].map(([k, n]) => `<li class="lost">Còn ${n} từ chưa gặp${k ? `: ${k}` : ''}</li>`).join('');
+    };
     const groups = [...LINE].sort((a, b) => Number(b.id === here) - Number(a.id === here)).filter((r) => CONTENT[r.id].words.length).map((r) => {
       const list = CONTENT[r.id].words, got = list.filter((w) => w.id in this.data.words);
-      return `<details ${r.id === here ? 'open' : ''}><summary><span lang="ja">${r.ja}</span> ${r.vi}<em>${got.length}/${list.length}</em></summary><ul class="words">${[...got, ...list.filter((w) => !got.includes(w))].map(row).join('')}</ul></details>`;
+      return `<details ${r.id === here ? 'open' : ''}><summary><span lang="ja">${r.ja}</span> ${r.vi}<em>${got.length}/${list.length}</em></summary><ul class="words">${got.map(row).join('')}${lost(list.filter((w) => !got.includes(w)))}</ul></details>`;
     });
     const p = this.openSheet(`<h2><span lang="ja">単語帳</span>Sổ từ vựng</h2>
       <p>${known.length} trên ${WORDS.length} từ đã khám phá. Đủ ba chấm hồng là đã thuộc.</p>

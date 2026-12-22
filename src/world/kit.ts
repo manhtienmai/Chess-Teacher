@@ -213,13 +213,17 @@ export const FONT = {
   body: '"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", sans-serif',
 };
 
-export function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void) {
+/** `text`: các chữ sẽ vẽ. Nếu phông chưa kịp tải bộ chữ đó, bảng được vẽ lại ngay khi tải xong. */
+export function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void, text = '') {
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
-  draw(cv.getContext('2d')!, w, h);
+  const c = cv.getContext('2d')!;
+  draw(c, w, h);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  const fonts = text ? [`32px ${FONT.display}`, `700 32px ${FONT.body}`].filter((f) => !document.fonts.check(f, text)) : [];
+  if (fonts.length) void Promise.allSettled(fonts.map((f) => document.fonts.load(f, text))).then(() => { c.clearRect(0, 0, w, h); draw(c, w, h); t.needsUpdate = true; });
   return t;
 }
 
@@ -249,5 +253,5 @@ export function textSign(o: SignSpec): THREE.Texture {
       c.fillText(text, w / 2, h * 0.53);
     }
     for (let i = 1; i < split; i++) c.clearRect((w / split) * i - 3, h * 0.16, 6, h);
-  });
+  }, text);
 }

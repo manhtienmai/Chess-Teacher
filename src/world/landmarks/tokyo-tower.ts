@@ -1,0 +1,1348 @@
+import * as THREE from 'three';
+import { clamp, lerp, rng, smooth } from '../../core/math';
+import { shared, textSign, type Collider, type SignSpec } from '../kit';
+import { crown, leafTexture, windy, type Blob } from '../nature';
+import type { V3 } from '../region';
+import type { Sky } from '../sky';
+
+/*
+ * Tháp Tokyo đúng tỉ lệ 1:1, gốc toạ độ ở tâm chân tháp, mặt trước (cửa FootTown) hướng +Z.
+ *
+ *   const tower = new TokyoTower(this.sky, { detail: 'near' });
+ *   tower.group.position.set(x, y, z); this.scene.add(tower.group);
+ *   this.colliders.push(...tower.solids(x, y, z));      // FootTown và bốn chân
+ *   // trong tick: tower.update(dt, t);
+ *
+ * Bản 'far' (≤ 6 nghìn tam giác) dùng khi tháp chỉ là phông nền, cách hơn khoảng 500 m.
+ */
+
+// ——— Số đo thật, mét ———
+export const TOWER = {
+  height: 333,
+  /** Khoảng cách tâm hai chân kề nhau ở mặt đất. */
+  legs: 88,
+  /** Mặt sàn đài quan sát chính; biển ghi 150 m vì tính từ mực nước biển. */
+  deck: 125.3,
+  deckHalf: 14,
+  /** Mặt sàn đài trên cùng, biển ghi 250 m. */
+  topDeck: 223.5,
+  /** Cửa kính đài chính, tính từ mặt sàn. */
+  sill: 0.6, head: 3.2,
+  footTown: { w: 58, d: 46, h: 22 },
+} as const;
+/** Bề ngang thân tháp theo độ cao: đường cong lõm, không phải hình chóp thẳng. */
+const WIDTH: readonly (readonly [number, number])[] = [[0, 88], [10, 79], [20, 71], [30, 64], [40, 58], [50, 52], [60, 47], [70, 42.3], [80, 38], [90, 34.4], [100, 31], [110, 27.9], [120, 25], [135, 21.5], [160, 16.7], [180, 13.5], [200, 11], [220, 8.9], [235, 7.6], [254, 5]];
+/** Cạnh mỗi chân giàn vuông. */
+const LEG: readonly (readonly [number, number])[] = [[0, 8.5], [20, 7], [40, 5], [120, 2.5]];
+const table = (t: readonly (readonly [number, number])[], h: number) => {
+  let i = 1;
+  while (i < t.length - 1 && t[i][0] < h) i++;
+  const [a, b] = [t[i - 1], t[i]];
+  return lerp(a[1], b[1], clamp((h - a[0]) / (b[0] - a[0]), 0, 1));
+};
+export const towerWidth = (h: number) => table(WIDTH, h);
+/** Số ô kính mỗi mặt đài chính: số lẻ để giữa mặt luôn có một ô trống trải. */
+const PANES = 9;
+/** Nửa khoảng cách tâm chân, và nửa cạnh chân, ở độ cao h. */
+const legAt = (h: number) => { const b = table(LEG, h); return { c: (towerWidth(h) - b * smooth(30, 121, h)) / 2, b: b / 2 }; };
+
+const RING_LOW = 38, RING_TOP = 43, BODY_TOP = 121, ROOF = 135;
+const LEG_LEVELS = [1.35, 8, 16, 24, 31, RING_LOW, RING_TOP];
+const BODY_LEVELS = [RING_TOP, 54.5, 65.5, 76, 86, 95.5, 104.5, 113, BODY_TOP];
+const SHAFT = { x: 3.5, z: 3, y0: 22 };
+
+// ——— Màu ———
+const ORANGE = '#e8542c', WHITE = '#f3eee2', DECK_WHITE = '#f3eee2', SOFFIT = '#e4ddce', DARK = '#3a3a3e', GLASS = '#6f8797', CONCRETE = '#b9b2a4';
+/** Trên đài chính là bảy dải bằng nhau, bắt đầu và kết thúc bằng cam; bên dưới toàn cam. */
+const BAND = (TOWER.height - ROOF) / 7;
+const bandOf = (y: number) => (y < ROOF ? 0 : Math.min(6, Math.floor((y - ROOF) / BAND)));
+const paint = (y: number) => (bandOf(y) % 2 ? WHITE : ORANGE);
+
+const palette = new Map<string, V3>();
+const rgb = (hex: string): V3 => { let c = palette.get(hex); if (!c) palette.set(hex, c = new THREE.Color(hex).toArray() as V3); return c; };
+
+// ——— Vectơ nhỏ gọn ———
+type P3 = readonly [number, number, number];
+const UP: P3 = [0, 1, 0];
+const sub = (a: P3, b: P3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: P3, b: P3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const mid = (a: P3, b: P3, t = 0.5): V3 => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: P3, b: P3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a: P3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const dist = (a: P3, b: P3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** Bốn mặt tháp: (u dọc theo mặt, h, v từ trục ra ngoài) → toạ độ tháp. Mặt 0 hướng +Z. */
+const FACES = [0, 1, 2, 3].map((k) => {
+  const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k];
+  return { p: (u: number, h: number, v: number): V3 => [u * c + v * s, h, v * c - u * s], n: [s, 0, c] as P3 };
+});
+
+/** Loại bề mặt, đọc trong shader. */
+const SOLID = 0, WARM = 1, COOL = 2, LAMP = 3, CEILING = 4;
+
+interface BeamOptions {
+  /** Pháp tuyến của mặt chứa thanh; bề rộng nằm trong mặt đó. */
+  up?: P3;
+  /** Bề dày theo `up`; mặc định bằng bề rộng. */
+  d?: number;
+  c?: string;
+  /** Cỡ chi tiết (m): thanh tự thu nhỏ rồi biến mất khi cỡ này không còn đủ một điểm ảnh. Âm: hiện ra khi chi tiết biến mất. */
+  lod?: number;
+  /** Bịt hai đầu. */
+  cap?: boolean;
+  kind?: number;
+}
+interface Lamp { p: P3; power: number; show?: boolean }
+const OFF = 4; // hệ số nén độ lệch cạnh thanh vào Int16
+
+/**
+ * Xưởng thép: gom mọi thanh thành một mesh. Mỗi đỉnh nhớ độ lệch so với tim thanh để shader
+ * giữ thanh chính luôn dày khoảng một điểm ảnh khi nhìn xa, và cất các thanh giằng nhỏ đi đúng lúc.
+ */
+class Steel {
+  private pos: number[] = [];
+  private nor: number[] = [];
+  private col: number[] = [];
+  private off: number[] = [];
+  private misc: number[] = [];
+  private o = { x: 0, y: 0, z: 0, c: 1, s: 0 };
+
+  get triangles() { return this.pos.length / 6; }
+
+  /** Vẽ trong hệ toạ độ con (dời và xoay quanh trục đứng). */
+  at(x: number, y: number, z: number, ry: number, fn: () => void) {
+    const k = this.o, c = Math.cos(ry), s = Math.sin(ry);
+    this.o = { x: k.x + x * k.c + z * k.s, y: k.y + y, z: k.z - x * k.s + z * k.c, c: k.c * c - k.s * s, s: k.s * c + k.c * s };
+    fn();
+    this.o = k;
+  }
+
+  /** `coarse`: máy yếu, thanh ghép thành thanh đặc và bỏ chi tiết nhỏ. */
+  constructor(private coarse = false) {}
+
+  /** (x, y, z) là tim thanh, (ox, oy, oz) độ lệch ra cạnh: thu về 0 thì diện tích đúng bằng 0, không để lại vệt li ti. */
+  private v(x: number, y: number, z: number, n: P3, c: V3, ox: number, oy: number, oz: number, lod: number, kind: number, a: number, b: number) {
+    const o = this.o;
+    this.pos.push(x * o.c + z * o.s + o.x, y + o.y, z * o.c - x * o.s + o.z);
+    this.nor.push(n[0] * o.c + n[2] * o.s, n[1], n[2] * o.c - n[0] * o.s, 0);
+    this.col.push(c[0], c[1], c[2], 1);
+    this.off.push(ox * o.c + oz * o.s, oy, oz * o.c - ox * o.s, lod);
+    this.misc.push(kind, a, b, 0);
+  }
+
+  /** Mặt bốn cạnh; `out` chỉ phía ngoài để tự chọn chiều mặt. Với kính: hai đỉnh đầu là mép dưới. */
+  quad(a: P3, b: P3, c: P3, d: P3, out: P3, color: string, kind = SOLID, seed = 0) {
+    let n = unit(cross(sub(b, a), sub(d, a)));
+    if (Math.abs(n[0]) + Math.abs(n[1]) + Math.abs(n[2]) < 0.5) n = unit(cross(sub(c, b), sub(a, b)));
+    const flip = dot(n, out) < 0;
+    if (flip) n = [-n[0], -n[1], -n[2]];
+    const k = rgb(color), lo = 0, hi = kind === WARM || kind === COOL ? 1 : 0;
+    const list: [P3, number][] = flip ? [[a, lo], [d, hi], [c, hi], [b, lo]] : [[a, lo], [b, lo], [c, hi], [d, hi]];
+    for (const [p, t] of list) this.v(p[0], p[1], p[2], n, k, 0, 0, 0, 0, kind, t, seed);
+  }
+
+  /** Thanh thép từ a tới b, rộng w. Tự cắt tại ranh giới các dải sơn. */
+  beam(a: P3, b: P3, w: number, o: BeamOptions = {}) {
+    const { d = w, lod = 0, cap = false, kind = SOLID } = o;
+    if (this.coarse && lod > 0 && lod < 0.18) return;
+    if (!o.c) {
+      const [p, q] = a[1] <= b[1] ? [a, b] : [b, a], i = bandOf(p[1] + 0.01), edge = ROOF + (p[1] < ROOF - 0.01 ? 0 : i + 1) * BAND;
+      if (q[1] > edge + 0.05 && p[1] < edge - 0.05 && edge < TOWER.height - 1) { const m = mid(p, q, (edge - p[1]) / (q[1] - p[1])); this.beam(p, m, w, o); this.beam(m, q, w, o); return; }
+    }
+    const c = rgb(o.c ?? paint((a[1] + b[1]) / 2)), t = unit(sub(b, a));
+    let up = o.up ?? UP;
+    if (Math.abs(dot(t, up)) > 0.96) up = Math.abs(t[1]) > 0.9 ? [0, 0, 1] : UP;
+    const side = unit(cross(t, up)), n = cross(side, t);
+    const face = (N: P3, h: number, T: P3, g: number) => {
+      const hx = N[0] * h, hy = N[1] * h, hz = N[2] * h, gx = T[0] * g, gy = T[1] * g, gz = T[2] * g;
+      for (const [p, s] of [[a, 1], [a, -1], [b, -1], [b, 1]] as const) {
+        const x = hx + gx * s, y = hy + gy * s, z = hz + gz * s;
+        this.v(p[0], p[1], p[2], N, c, x, y, z, lod, kind, 0, 0);
+      }
+    };
+    const neg = (q: P3): V3 => [-q[0], -q[1], -q[2]], W = w / 2, D = d / 2;
+    face(side, W, n, D); face(neg(side), W, neg(n), D); face(n, D, neg(side), W); face(neg(n), D, side, W);
+    if (cap) for (const [p, k] of [[a, -1], [b, 1]] as const) {
+      const q = (i: number, j: number) => add(add(p, side, W * i), n, D * j);
+      this.quad(q(-1, -1), q(1, -1), q(1, 1), q(-1, 1), [t[0] * k, t[1] * k, t[2] * k], o.c ?? paint(p[1]));
+    }
+  }
+
+  /** Thanh ghép kiểu thép cổ: hai thanh ray và các thanh giằng dích dắc; nhìn xa hoà thành một thanh đặc. */
+  laced(a: P3, b: P3, w: number, o: { up?: P3; d?: number; rail?: number; lace?: number; pitch?: number } = {}) {
+    const { up = UP, rail = 0.16, d = rail * 1.6, lace = 0.09, pitch = 1.25 } = o;
+    if (this.coarse) { this.beam(a, b, w * 0.46, { up, d }); return; }
+    const t = unit(sub(b, a)), side = unit(cross(t, Math.abs(dot(t, up)) > 0.96 ? [0, 0, 1] : up)), e = w / 2 - rail / 2;
+    for (const s of [-1, 1]) this.beam(add(a, side, e * s), add(b, side, e * s), rail, { up, d, lod: rail });
+    const n = Math.max(2, Math.round(dist(a, b) / (w * pitch)));
+    for (let i = 0; i < n; i++) {
+      const s = i % 2 ? 1 : -1;
+      this.beam(add(mid(a, b, i / n), side, e * s), add(mid(a, b, (i + 1) / n), side, -e * s), lace, { up, d: lace * 0.8, lod: lace });
+    }
+    this.beam(a, b, w * 0.46, { up, d, lod: -rail });
+  }
+
+  box(c: string, w: number, h: number, d: number, x: number, y: number, z: number, kind = SOLID, seed = 0) {
+    const X = w / 2, Z = d / 2, p = (i: number, j: number, k: number): V3 => [x + X * i, y + h * j, z + Z * k];
+    this.quad(p(-1, 0, 1), p(1, 0, 1), p(1, 1, 1), p(-1, 1, 1), [0, 0, 1], c, kind, seed);
+    this.quad(p(1, 0, -1), p(-1, 0, -1), p(-1, 1, -1), p(1, 1, -1), [0, 0, -1], c, kind, seed);
+    this.quad(p(1, 0, 1), p(1, 0, -1), p(1, 1, -1), p(1, 1, 1), [1, 0, 0], c, kind, seed);
+    this.quad(p(-1, 0, -1), p(-1, 0, 1), p(-1, 1, 1), p(-1, 1, -1), [-1, 0, 0], c, kind, seed);
+    this.quad(p(-1, 1, 1), p(1, 1, 1), p(1, 1, -1), p(-1, 1, -1), UP, c, kind, seed);
+    this.quad(p(-1, 0, -1), p(1, 0, -1), p(1, 0, 1), p(-1, 0, 1), [0, -1, 0], c, kind, seed);
+  }
+
+  /** Ống nhiều cạnh từ a tới b. */
+  tube(a: P3, b: P3, r0: number, r1: number, seg: number, c?: string, caps = true, kind = SOLID) {
+    const t = unit(sub(b, a)), u = unit(cross(t, Math.abs(t[1]) > 0.9 ? [1, 0, 0] : UP)), v = cross(t, u);
+    const ring = (p: P3, r: number) => Array.from({ length: seg }, (_, i) => { const k = (i / seg) * Math.PI * 2; return add(add(p, u, Math.cos(k) * r), v, Math.sin(k) * r); });
+    const A = ring(a, r0), B = ring(b, r1), col = c ?? paint((a[1] + b[1]) / 2);
+    for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; this.quad(A[i], A[j], B[j], B[i], sub(mid(A[i], A[j]), a), col, kind); }
+    if (caps) for (const [R, s, r] of [[A, -1, r0], [B, 1, r1]] as const) {
+      if (r < 0.02) continue;
+      for (let i = 1; i < seg - 1; i += 2) this.quad(R[0], R[i], R[i + 1], R[Math.min(i + 2, seg - 1)], [t[0] * s, t[1] * s, t[2] * s], col, kind);
+    }
+  }
+
+  /** Bản mã tám cạnh ốp lên nút giàn. */
+  plate(p: P3, n: P3, w: number, h: number, th: number, c?: string) {
+    const u = unit(cross(Math.abs(n[1]) > 0.9 ? [0, 0, 1] : UP, n)), v = cross(n, u), k = 0.32, col = c ?? paint(p[1]);
+    const pts = ([[-1, -1 + 2 * k], [-1 + 2 * k, -1], [1 - 2 * k, -1], [1, -1 + 2 * k], [1, 1 - 2 * k], [1 - 2 * k, 1], [-1 + 2 * k, 1], [-1, 1 - 2 * k]] as const).map(([x, y]) => add(add(add(p, u, (x * w) / 2), v, (y * h) / 2), n, th));
+    this.quad(pts[0], pts[1], pts[2], pts[3], n, col); this.quad(pts[0], pts[3], pts[4], pts[7], n, col); this.quad(pts[4], pts[5], pts[6], pts[7], n, col);
+    for (let i = 0; i < 8; i++) { const a = pts[i], b = pts[(i + 1) % 8]; this.quad(add(a, n, -th), add(b, n, -th), b, a, sub(mid(a, b), add(p, n, th)), col); }
+  }
+
+  /** Đinh tán: vòm nhỏ, biến mất khi nhìn xa. */
+  rivet(p: P3, n: P3, r: number, c: string) {
+    if (this.coarse) return;
+    const u = unit(cross(Math.abs(n[1]) > 0.9 ? [0, 0, 1] : UP, n)), v = cross(n, u), k = rgb(c), tip = add(p, n, r * 0.7);
+    const P = (i: number) => { const a = (i / 6) * Math.PI * 2; return add(add(p, u, Math.cos(a) * r), v, Math.sin(a) * r); };
+    for (let i = 0; i < 6; i += 2) {
+      const [a, b, d] = [P(i), P(i + 1), P(i + 2)], m = unit(add(sub(b, p), n, r * 1.4));
+      for (const q of [tip, a, b, d]) { const o = sub(q, p); this.v(p[0], p[1], p[2], m, k, o[0], o[1], o[2], r * 2, SOLID, 0, 0); }
+    }
+  }
+
+  /** Đai quanh hình vuông vát góc: nửa cạnh r0 ở dưới, r1 ở trên. `cut` là độ vát; cut = r(2 - √2) thành bát giác đều. `inward`: mặt quay vào trong (hoặc xuống dưới nếu đai nằm ngang). */
+  belt(y0: number, r0: number, y1: number, r1: number, cut: number | [number, number], c: string, o: { kind?: number; panes?: number; seed?: number; inward?: boolean } = {}) {
+    const { kind = SOLID, panes = 1, seed = 1, inward = false } = o, [k0, k1] = typeof cut === 'number' ? [cut, cut] : cut, r = rng(seed);
+    const A = corners(r0, k0), B = corners(r1, k1);
+    for (let i = 0; i < 8; i++) {
+      const j = (i + 1) % 8, n = i % 2 ? 1 : panes;
+      for (let q = 0; q < n; q++) {
+        const P = (R: [number, number][], y: number, t: number): V3 => [lerp(R[i][0], R[j][0], t), y, lerp(R[i][1], R[j][1], t)];
+        const m = P(A, 0, 0.5), k = inward ? -1 : 1, out: V3 = y0 === y1 ? [0, k, 0] : [m[0] * k, Math.abs(r0 - r1) * 9 * (inward ? 1 : Math.sign(r0 - r1)), m[2] * k];
+        this.quad(P(A, y0, q / n), P(A, y0, (q + 1) / n), P(B, y1, (q + 1) / n), P(B, y1, q / n), out, c, kind, r());
+      }
+    }
+  }
+  /** Mặt phẳng ngang vát góc. */
+  slab(y: number, r: number, cut: number, c: string, up = true) {
+    const p = corners(r, cut).map(([x, z]): V3 => [x, y, z]), n: P3 = [0, up ? 1 : -1, 0];
+    this.quad(p[0], p[1], p[2], p[3], n, c); this.quad(p[0], p[3], p[4], p[7], n, c); this.quad(p[4], p[5], p[6], p[7], n, c);
+  }
+
+  /** Nướng ánh đèn: mỗi đỉnh nhận sáng từ các đèn gần đó, nên nút giàn rực hơn và mặt trong sáng hơn mặt ngoài. */
+  bake(lamps: Lamp[], gain = 1) {
+    const L = [...lamps].sort((a, b) => a.p[1] - b.p[1]), n = this.pos.length / 3, reach = 34;
+    const start = Array.from({ length: 400 }, (_, y) => { const i = L.findIndex((l) => l.p[1] >= y - 10 - reach); return i < 0 ? L.length : i; });
+    for (let i = 0; i < n; i++) {
+      if (this.misc[i * 4] !== SOLID) continue;
+      // Hai đỉnh cùng đầu của một mặt thanh nhận sáng như nhau
+      if (i % 2 && (this.off[i * 4] || this.off[i * 4 + 1] || this.off[i * 4 + 2])) { this.misc[i * 4 + 1] = this.misc[i * 4 - 3]; continue; }
+      const x = this.pos[i * 3] + this.off[i * 4], y = this.pos[i * 3 + 1] + this.off[i * 4 + 1], z = this.pos[i * 3 + 2] + this.off[i * 4 + 2], nx = this.nor[i * 4], ny = this.nor[i * 4 + 1], nz = this.nor[i * 4 + 2];
+      let e = 0;
+      for (let k = start[clamp(Math.floor(y) + 10, 0, 399)]; k < L.length; k++) {
+        const l = L[k], dy = l.p[1] - y;
+        if (dy > reach) break;
+        const dx = l.p[0] - x, dz = l.p[2] - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) + 0.01;
+        const facing = Math.max(0, (nx * dx + ny * dy + nz * dz) / d), aim = clamp(0.5 - (dy / d) * 0.9, 0.12, 1);
+        e += (l.power * (0.1 + 0.9 * facing) * aim) / (d2 + 7);
+      }
+      this.misc[i * 4 + 1] = 1 - Math.exp(-e * gain);
+    }
+  }
+
+  finish(mat: THREE.Material): THREE.Mesh {
+    const n = this.pos.length / 3, idx = new Uint32Array((n / 4) * 6), g = new THREE.BufferGeometry();
+    for (let i = 0, k = 0; i < n; i += 4) { idx[k++] = i; idx[k++] = i + 1; idx[k++] = i + 2; idx[k++] = i; idx[k++] = i + 2; idx[k++] = i + 3; }
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    const nor = new Int8Array(n * 4), col = new Uint16Array(n * 4), off = new Int16Array(n * 4), misc = new Uint8Array(n * 4);
+    for (let i = 0; i < n * 4; i++) {
+      nor[i] = Math.round(this.nor[i] * 127); col[i] = Math.round(Math.min(1, this.col[i]) * 65535);
+      off[i] = Math.round(clamp(this.off[i] / OFF, -1, 1) * 32767); misc[i] = i % 4 ? Math.round(clamp(this.misc[i], 0, 1) * 255) : this.misc[i];
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(col, 4, true));
+    g.setAttribute('aOff', new THREE.BufferAttribute(off, 4, true)); g.setAttribute('aMisc', new THREE.BufferAttribute(misc, 4));
+    const m = new THREE.Mesh(g, mat);
+    m.castShadow = m.receiveShadow = true;
+    // Bóng đổ luôn dùng bề dày thật của thanh
+    const depth = new THREE.MeshDepthMaterial();
+    depth.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aOff;').replace('#include <begin_vertex>', `vec3 transformed = position + aOff.xyz * step(0., aOff.w) * ${OFF.toFixed(1)};`); };
+    m.customDepthMaterial = depth;
+    return m;
+  }
+}
+/** Tám đỉnh của hình vuông vát góc, bắt đầu từ cạnh +Z. */
+function corners(r: number, k: number): [number, number][] {
+  const e = r - k;
+  return [[-e, r], [e, r], [r, e], [r, -e], [e, -r], [-e, -r], [-r, -e], [-r, e]];
+}
+const OCTAGON = 2 - Math.SQRT2;
+
+// ——— Vật liệu ———
+/** Màu trời theo hướng nhìn, dùng cho kính và sương xa. */
+const SKY_GLSL = 'vec3 skyAt(float y){ vec3 c=mix(uLow,uMid,smoothstep(0.,.3,y)); return mix(c,uTop,smoothstep(.25,.9,y)); }';
+
+type Uniforms = Record<string, THREE.IUniform>;
+/** Thép sơn, kính và đèn của tháp, gộp trong một vật liệu. `haze`: khoảng cách (m) mà sương xa nuốt khoảng 63% màu. */
+function steelMaterial(sky: Sky, u: Uniforms, haze: number) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, sky.uniforms(), u, { uGlow: shared.glow, uPix: shared.pointScale, uHaze: { value: 1 / haze } });
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec4 aOff; attribute vec4 aMisc; uniform float uPix; varying vec3 vMisc; varying vec3 vWorld;`)
+      .replace('#include <begin_vertex>', `
+        vec3 transformed = position; vMisc = vec3(aMisc.x, aMisc.yz / 255.);
+        vec3 off = aOff.xyz * ${OFF.toFixed(1)}; float lod = aOff.w * ${OFF.toFixed(1)}, wide = length(off) * 1.414;
+        if (wide > 0.) {
+          float dist = max(.4, length((modelViewMatrix * vec4(position, 1.)).xyz)), px = projectionMatrix[1][1] * uPix * .5 / dist;
+          float grow = clamp(.85 / (wide * px), 1., 9.), seen = smoothstep(.35, .85, abs(lod) * px);
+          float k = lod > 0. ? seen : lod < 0. ? (1. - seen) * grow : grow; transformed += off * (k < .06 ? 0. : k);
+        }
+        #ifdef USE_INSTANCING
+          vWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;
+        #else
+          vWorld = (modelMatrix * vec4(transformed, 1.)).xyz;
+        #endif`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vMisc; varying vec3 vWorld; uniform float uGlow, uHaze, uNight, uLand, uVeil; uniform vec3 uTop, uMid, uLow, uSun, uDir;
+        ${SKY_GLSL}`)
+      // Ánh trời gián tiếp trung tính: mảng trắng trong bóng ngả xám ấm chứ không ngả lục
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, diffuseColor.rgb * dot(reflectedLight.indirectDiffuse / max(diffuseColor.rgb, vec3(.004)), vec3(.34)) * vec3(1.02, .985, 1.), .75);')
+      .replace('#include <opaque_fragment>', `
+        vec3 wn = inverseTransformDirection(normal, viewMatrix), wv = vWorld - cameraPosition; float far = length(wv); wv /= far;
+        float on = smoothstep(.08, .85, uGlow), lit = vMisc.y;
+        if (vMisc.x > 2.5) outgoingLight = vColor.rgb * mix(.95, 2.1, on);
+        else if (vMisc.x > .5) {
+          // Kính: soi trời ban ngày, hắt nắng thấp, và sáng đèn trong nhà về đêm
+          vec3 r = reflect(wv, wn), L = normalize(uDir);
+          float fr = .26 + .74 * pow(1. - max(0., dot(-wv, wn)), 3.);
+          vec3 day = mix(vColor.rgb * .34, r.y > 0. ? skyAt(r.y + .22) : mix(uLow * .62, vColor.rgb * .5, min(1., -r.y * 2.)), fr) * (.93 + .14 * vMisc.z);
+          day += uSun * (1. - uNight) * (pow(max(dot(r, L), 0.), 180.) * 2.4 + pow(max(dot(r, L), 0.), 9.) * .3);
+          vec3 lamp = vMisc.x < 1.5 ? mix(vec3(1., .5, .17), vec3(1., .69, .36), lit) : mix(vec3(.2, .3, 1.), vec3(.62, .36, 1.), vMisc.z);
+          outgoingLight = mix(day, day * .22 + lamp * (.3 + .5 * lit) * mix(.22, 1.25, smoothstep(.02, .3, vMisc.z) * (.55 + .45 * vMisc.z)), on);
+        } else {
+          // Landmark Light: màu tự rực theo lượng đèn đã nướng, không bao giờ phẳng
+          float w = 1. - smoothstep(.3, .42, vColor.r - vColor.b);
+          vec3 a = mix(vec3(.1, .012, .004), vec3(.86, .145, .012), smoothstep(.02, .5, lit)); a = mix(a, vec3(1.42, .38, .045), smoothstep(.42, 1., lit));
+          vec3 b = mix(vec3(.11, .06, .04), vec3(.86, .5, .23), smoothstep(.02, .55, lit)); b = mix(b, vec3(1.25, .86, .47), smoothstep(.55, 1., lit));
+          vec3 night = mix(a, b * (.07 + 1.03 * vColor.rgb), w);
+          vec3 veil = vColor.rgb * vec3(.2, .11, .17) * (.15 + lit);
+          outgoingLight = mix(outgoingLight, outgoingLight * mix(.3, .42, uVeil) + night * uLand + veil * uVeil, on);
+        }
+        float mist = (1. - exp(-far * uHaze)) * .9 * (1. - .35 * uNight);
+        outgoingLight = mix(outgoingLight, skyAt(max(0., wv.y) * .8), mist);
+        #include <opaque_fragment>`);
+  };
+  return m;
+}
+
+/** Quầng sáng trong lòng tháp: dải đứng luôn quay về camera, thép phía trước vẫn hiện rõ đường nét. */
+function haloMesh(u: Uniforms, sky: Sky, power: number) {
+  const pos: number[] = [], idx: number[] = [], n = 28;
+  for (let i = 0; i <= n; i++) {
+    const h = lerp(4, 262, i / n);
+    pos.push(-1, h, towerWidth(h) * 0.62 + 5, 1, h, towerWidth(h) * 0.62 + 5);
+    if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { ...sky.uniforms(), ...u, uGlow: shared.glow, uK: { value: power } },
+    vertexShader: `varying vec2 vP; varying float vNear; void main(){ vP=position.xy; vec3 o=(modelMatrix*vec4(0.,position.y,0.,1.)).xyz; vec3 d=cameraPosition-o; float l=length(d.xz); vNear=smoothstep(55.,170.,length(vec3(d.x,max(0.,cameraPosition.y-o.y+position.y-150.),d.z)));
+      vec3 s=l>.01?vec3(-d.z,0.,d.x)/l:vec3(1.,0.,0.); gl_Position=projectionMatrix*viewMatrix*vec4(o+s*position.x*position.z,1.); }`,
+    fragmentShader: `varying vec2 vP; varying float vNear; uniform float uGlow,uLand,uK; void main(){ float e=1.-vP.x*vP.x, h=vP.y;
+      float a=e*e*(.35+.5*exp(-pow((h-40.)/16.,2.))+.55*exp(-pow((h-112.)/17.,2.))+.4*exp(-pow((h-178.)/30.,2.)))*smoothstep(4.,30.,h)*(1.-smoothstep(215.,262.,h));
+      gl_FragColor=vec4(vec3(1.,.36,.09)*a*uK*smoothstep(.08,.85,uGlow)*uLand*vNear,1.);
+      #include <colorspace_fragment>
+      }`,
+  }));
+  m.frustumCulled = false;
+  m.renderOrder = 3;
+  return m;
+}
+
+/** Ánh đèn đổ xuống quảng trường: vầng cam dưới chân tháp và dải ấm trước mặt tiền FootTown. Nền quanh chân tháp nên phẳng. */
+function spillMesh(u: Uniforms) {
+  const { w, d } = TOWER.footTown, m = new THREE.Mesh(new THREE.CircleGeometry(96, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { ...u, uGlow: shared.glow },
+    vertexShader: 'varying vec2 vP; void main(){ vP=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `varying vec2 vP; uniform float uGlow,uLand; void main(){ vec2 q=max(abs(vP)-vec2(${(w / 2).toFixed(1)},${(d / 2).toFixed(1)}),0.); float e=length(q), r=length(vP), rim=1.-smoothstep(60.,96.,r);
+      float door=exp(-length((vP-vec2(0.,29.))/vec2(10.,7.)));
+      vec3 c=vec3(1.,.34,.06)*uLand*.2*exp(-pow(r/52.,2.))*rim+vec3(1.,.6,.28)*(.2*exp(-e*.26)+.34*door*step(${(d / 2).toFixed(1)}-4.,vP.y))*rim;
+      gl_FragColor=vec4(c*smoothstep(.08,.85,uGlow),1.);
+      #include <colorspace_fragment>
+      }`,
+  }));
+  m.position.y = 0.07;
+  m.renderOrder = 1;
+  return m;
+}
+
+/** Loại đốm đèn. */
+const P_LAND = 0, P_VEIL = 1, P_RED = 2, P_CROWN = 3;
+interface Dot { p: P3; size: number; kind: number; seed: number }
+/** Mọi bóng đèn của tháp trong một lệnh vẽ: đèn chiếu, rèm kim cương, đèn báo máy bay, vương miện báo giờ. */
+function lampPoints(dots: Dot[], u: Uniforms, sky: Sky) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(dots.flatMap((d) => [...d.p]), 3));
+  g.setAttribute('aDot', new THREE.Float32BufferAttribute(dots.flatMap((d) => [d.size, d.kind, d.seed]), 3));
+  const pts = new THREE.Points(g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { ...sky.uniforms(), ...u, uGlow: shared.glow, uPix: shared.pointScale },
+    vertexShader: `attribute vec3 aDot; uniform float uPix,uGlow,uTime,uLand,uVeil,uChime; varying vec3 vC; varying float vStar;
+      void main(){
+        vec4 v=modelViewMatrix*vec4(position,1.); float k=aDot.y, s=aDot.z, on=smoothstep(.08,.6,uGlow), size=aDot.x; vStar=0.;
+        if(k<.5) vC=vec3(1.,.56,.2)*1.25*uLand;
+        else if(k<1.5){ // Diamond Veil: từng tầng đổi màu nối nhau, mỗi bóng nhấp nháy riêng
+          float w=fract(s*7.31-uTime*.045+position.y*.0042)*4.; vec3 a=vec3(1.,.24,.5),b=vec3(1.,.55,.72),c=vec3(1.,.95,.9),d=vec3(.45,.95,.22);
+          vC=w<1.?mix(a,b,w):w<2.?mix(b,c,w-1.):w<3.?mix(c,d,w-2.):mix(d,a,w-3.);
+          float t=.5+.5*sin(uTime*(1.6+s*2.6)+s*60.); vC*=uVeil*(.5+.95*t*t*t); vStar=1.; size*=.9+.55*t; }
+        else if(k<2.5){ float f=.5+.5*sin(uTime*2.094+s*6.28); vC=vec3(1.,.05,.03)*(.12+2.2*f*f); on=smoothstep(.1,.5,uGlow); }
+        else { vC=mix(vec3(1.,.78,.5)*.55,vec3(1.,1.05,1.15)*2.4,uChime); vStar=uChime; size*=1.+uChime*.8; }
+        vC*=on; float px=size*projectionMatrix[1][1]*uPix*.5/length(v.xyz); vC*=min(1.,px/2.); gl_PointSize=clamp(px,2.,uPix*.16);
+        gl_Position=projectionMatrix*v; gl_Position.z-=.0006*gl_Position.w; if(on*(vC.r+vC.g)<.004) gl_Position=vec4(2.,2.,2.,1.); }`,
+    fragmentShader: `varying vec3 vC; varying float vStar; void main(){ vec2 q=gl_PointCoord*2.-1.; float d=length(q); float a=1.-smoothstep(.08,.3,d)+pow(max(0.,1.-d),2.6)*.42;
+      a+=vStar*(max(0.,1.-abs(q.x)*14.)*pow(max(0.,1.-abs(q.y)),2.)+max(0.,1.-abs(q.y)*14.)*pow(max(0.,1.-abs(q.x)),2.))*.5;
+      gl_FragColor=vec4(vC*a,1.);
+      #include <colorspace_fragment>
+      }`,
+  }));
+  pts.frustumCulled = false;
+  pts.renderOrder = 4;
+  return pts;
+}
+
+// ——— Dựng thân tháp (bản gần) ———
+/** Bốn chân giàn hộp: thanh đứng, giằng chéo ghép, bản mã và đinh tán ở phần tay với tới. */
+function legs(s: Steel) {
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const P = (i: number, j: number, h: number): V3 => { const { c, b } = legAt(h); return [sx * (c + i * b), h, sz * (c + j * b)]; };
+    const levels = [...LEG_LEVELS, ...BODY_LEVELS.slice(1).flatMap((h, k) => [(h + BODY_LEVELS[k]) / 2, h])];
+    for (let k = 0; k < levels.length - 1; k++) {
+      const h0 = levels[k], h1 = levels[k + 1], low = h1 <= RING_TOP + 0.1, w = lerp(0.78, 0.38, smooth(0, 110, h0));
+      const post = (i: number, j: number) => s.beam(P(i, j, h0), P(i, j, h1), w, { up: [sx * i, 0, 0] });
+      for (const i of [-1, 1]) for (const j of [-1, 1]) post(i, j);
+      const sides: [P3, (e: number, h: number) => V3][] = [
+        [[sx, 0, 0], (e, h) => P(1, e, h)], [[-sx, 0, 0], (e, h) => P(-1, e, h)], [[0, 0, sz], (e, h) => P(e, 1, h)], [[0, 0, -sz], (e, h) => P(e, -1, h)],
+      ];
+      for (const [n, at] of sides) {
+        const foot = k ? h0 : 2.5, a = at(-1, foot), b = at(1, foot), c = at(-1, h1), d = at(1, h1), x = mid(mid(a, d), mid(b, c));
+        if (low) {
+          const o = { up: n, rail: 0.18, lace: 0.105, d: 0.34, pitch: 1.75 };
+          s.laced(a, d, 0.74, o); s.laced(b, c, 0.74, o); s.laced(c, d, 0.62, o);
+          // Giằng phụ từ tâm chữ X
+          const l = mid(a, c), r = mid(b, d);
+          s.beam(l, r, 0.16, { up: n, lod: 0.24 }); s.beam(x, mid(c, d), 0.15, { up: n, lod: 0.2 });
+          s.beam(l, mid(a, x, 0.5), 0.12, { up: n, lod: 0.18 }); s.beam(r, mid(b, x, 0.5), 0.12, { up: n, lod: 0.18 });
+          s.plate(add(x, n, 0.19), n, 1.3, 1.3, 0.05);
+          for (const [p, q] of [[c, d], [d, c]] as const) s.plate(add(add(p, unit(sub(q, p)), 0.42), n, w / 2 + 0.01), n, 1.55, 1.5, 0.06);
+        } else {
+          s.beam(a, d, 0.2, { up: n }); s.beam(b, c, 0.2, { up: n }); s.beam(c, d, 0.24, { up: n });
+        }
+      }
+      // Vách ngang trong lòng chân
+      s.beam(P(-1, -1, h1), P(1, 1, h1), low ? 0.28 : 0.16, { lod: 0.3 }); s.beam(P(1, -1, h1), P(-1, 1, h1), low ? 0.28 : 0.16, { lod: 0.3 });
+      // Hai hàng đinh tán trên bốn mặt mỗi thanh đứng, chỉ ở 7 m dưới cùng
+      if (k === 0) for (const i of [-1, 1]) for (const j of [-1, 1]) for (const n of [[sx * i, 0, 0], [0, 0, sz * j]] as P3[]) {
+        const a = P(i, j, h0), b = P(i, j, h1), t: P3 = n[0] ? [0, 0, 1] : [1, 0, 0], L = dist(a, b);
+        for (let q = 0.35; q < L - 1; q += 0.36) for (const e of [-1, 1]) s.rivet(add(add(mid(a, b, q / L), n, w / 2), t, e * w * 0.33), n, 0.05, '#c93f25');
+      }
+    }
+  }
+}
+
+/** Vòm cong giữa hai chân kề nhau và vành giàn ngang 38–43 m: khung cửa khổng lồ ôm lấy FootTown. */
+function arches(s: Steel) {
+  const SEG = 18, H0 = 21, CROWN = 35.4, RIB = 2.6;
+  for (const f of FACES) {
+    const inner = (h: number) => { const { c, b } = legAt(h); return c - b; };
+    const u0 = inner(H0);
+    // Hai mặt phẳng của vòm: ngoài (+1) và trong (-1)
+    const nodeLow = (i: number, e: number): V3 => { const t = (i / SEG) * 2 - 1, a = Math.asin(clamp(t, -1, 1)), h = H0 + (CROWN - H0) * Math.pow(Math.cos(a), 0.86), { c, b } = legAt(h); return f.p(u0 * t, h, c + e * b); };
+    const nodeHigh = (i: number, e: number): V3 => {
+      const t = (i / SEG) * 2 - 1, h = Math.min(RING_LOW, H0 + RIB * 1.5 + (CROWN + RIB - H0 - RIB * 1.5) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t), 2.6)), 0.8)), { c, b } = legAt(h);
+      return f.p(Math.sign(t) * Math.min(Math.abs(u0 * t * 1.02), c - b), h, c + e * b);
+    };
+    for (let i = 0; i < SEG; i++) {
+      for (const e of [-1, 1]) {
+        const n: P3 = [f.n[0] * e, 0, f.n[2] * e], a = nodeLow(i, e), b = nodeLow(i + 1, e), c = nodeHigh(i, e), d = nodeHigh(i + 1, e);
+        s.beam(a, b, 0.52, { up: n }); s.beam(c, d, 0.42, { up: n });
+        s.beam(i % 2 ? a : c, i % 2 ? d : b, 0.24, { up: n });
+        if (i) s.beam(a, c, 0.24, { up: n });
+        // Lấp khoảng giữa lưng vòm và vành giàn
+        const top = (p: V3): V3 => { const { c: k, b: m } = legAt(RING_LOW), u = dot(p, f.p(1, 0, 0)); return f.p(clamp(u, m - k, k - m), RING_LOW, k + e * m); };
+        if (i && RING_LOW - c[1] > 1) { s.beam(c, top(c), 0.2, { up: n }); }
+        if (RING_LOW - Math.min(c[1], d[1]) > 1.2) { const o = i < SEG / 2; s.beam(o ? c : d, top(o ? d : c), 0.18, { up: n }); }
+      }
+      const [a, b, c, d] = [nodeLow(i, -1), nodeLow(i + 1, 1), nodeLow(i, 1), nodeLow(i + 1, -1)];
+      s.beam(i % 2 ? a : c, i % 2 ? b : d, 0.2); if (i) s.beam(a, c, 0.3);
+    }
+    // Vành giàn
+    const lo = legAt(RING_LOW), hi = legAt(RING_TOP), BAY = 12;
+    for (const e of [-1, 1]) {
+      const n: P3 = [f.n[0] * e, 0, f.n[2] * e], A = (t: number) => f.p((lo.c - lo.b) * t, RING_LOW, lo.c + e * lo.b), B = (t: number) => f.p((hi.c - hi.b) * t, RING_TOP, hi.c + e * hi.b);
+      s.beam(A(-1), A(1), 0.62, { up: n }); s.beam(B(-1), B(1), 0.62, { up: n });
+      for (let i = 0; i < BAY; i++) {
+        const t0 = (i / BAY) * 2 - 1, t1 = ((i + 1) / BAY) * 2 - 1;
+        s.beam(A(t0), B(t1), 0.24, { up: n }); s.beam(A(t1), B(t0), 0.24, { up: n });
+        if (i) s.beam(A(t0), B(t0), 0.3, { up: n });
+      }
+    }
+    for (let i = 0; i < BAY; i++) {
+      const t0 = (i / BAY) * 2 - 1, t1 = ((i + 1) / BAY) * 2 - 1, z = i % 2 ? 1 : -1;
+      s.beam(f.p((lo.c - lo.b) * t0, RING_LOW, lo.c + z * lo.b), f.p((lo.c - lo.b) * t1, RING_LOW, lo.c - z * lo.b), 0.2);
+      s.beam(f.p((hi.c - hi.b) * t0, RING_TOP, hi.c + z * hi.b), f.p((hi.c - hi.b) * t1, RING_TOP, hi.c - z * hi.b), 0.2);
+      if (i) s.beam(f.p((lo.c - lo.b) * t0, RING_LOW, lo.c + lo.b), f.p((lo.c - lo.b) * t0, RING_LOW, lo.c - lo.b), 0.26);
+    }
+  }
+}
+
+/** Bốn mặt giàn từ vành vòm lên đài chính, thêm các vách ngang để nhìn từ dưới lên thấy dày đặc. */
+function body(s: Steel) {
+  const n = BODY_LEVELS.length - 1;
+  for (const f of FACES) for (let k = 0; k < n; k++) {
+    const h0 = BODY_LEVELS[k], h1 = BODY_LEVELS[k + 1], a = legAt(h0), b = legAt(h1), up = f.n;
+    const L = (t: number) => f.p((a.c - a.b) * t, h0, a.c + a.b), H = (t: number) => f.p((b.c - b.b) * t, h1, b.c + b.b);
+    const o = { up, rail: 0.17, lace: 0.09, d: 0.32, pitch: 1.5 }, w = lerp(0.95, 0.7, k / n);
+    const cell = (t0: number, t1: number) => {
+      s.laced(L(t0), H(t1), w, o); s.laced(L(t1), H(t0), w, o);
+      const x = mid(mid(L(t0), H(t1)), mid(L(t1), H(t0))), l = mid(L(t0), H(t0)), r = mid(L(t1), H(t1));
+      s.beam(l, x, 0.24, { up, lod: 0.4 }); s.beam(x, r, 0.24, { up, lod: 0.4 }); s.beam(x, mid(H(t0), H(t1)), 0.2, { up, lod: 0.34 });
+      for (const [p, q] of [[l, L(t0)], [l, H(t0)], [r, L(t1)], [r, H(t1)]] as const) s.beam(mid(l === p ? l : r, x, 0.5), mid(q, x, 0.5), 0.15, { up, lod: 0.24 });
+      s.plate(add(x, up, 0.18), up, 1.5, 1.5, 0.05);
+    };
+    if (k < 3) { cell(-1, 0); cell(0, 1); s.laced(L(0), H(0), 0.8, o); } else cell(-1, 1);
+    s.laced(H(-1), H(1), w, { ...o, up: UP, d: 0.4 });
+    // Vành trong và giằng ngang nối hai vành
+    const I = (t: number) => f.p((b.c - b.b) * t, h1, b.c - b.b), bays = Math.max(4, Math.round((b.c * 2) / 5.5));
+    s.beam(I(-1), I(1), 0.34);
+    for (let i = 0; i < bays; i++) { const t0 = (i / bays) * 2 - 1, t1 = ((i + 1) / bays) * 2 - 1; s.beam(i % 2 ? H(t0) : I(t0), i % 2 ? I(t1) : H(t1), 0.17, { lod: 0.28 }); }
+  }
+  for (const h of [RING_TOP, 76, 104.5]) {
+    const { c, b } = legAt(h), r = c - b;
+    for (const [k, f] of FACES.entries()) {
+      const g = FACES[(k + 1) % 4], o = { rail: 0.18, lace: 0.1, d: 0.4, pitch: 1.5 };
+      s.laced(f.p(0, h, r), g.p(0, h, r), 0.9, o);
+      s.laced(f.p(0, h, r), f.p(0, h, k % 2 ? SHAFT.x : SHAFT.z), 0.9, o);
+      const [x, z] = [[1, 1], [1, -1], [-1, -1], [-1, 1]][k];
+      s.laced([x * r, h, z * r], [x * SHAFT.x, h, z * SHAFT.z], 0.9, o);
+      s.laced(f.p(-r / 2, h, r / 2), f.p(r / 2, h, r / 2), 0.7, o);
+    }
+  }
+}
+
+/** Giếng thang máy giữa trục và cầu thang bộ ngoài trời khoảng 530 bậc. */
+function shaftAndStair(s: Steel) {
+  const { x: X, z: Z, y0 } = SHAFT, y1 = 122, n = 22;
+  for (const x of [-X, X]) for (const z of [-Z, Z]) s.beam([x, y0, z], [x, y1, z], 0.42);
+  for (const x of [-1.15, 1.15]) for (const z of [-0.95, 1.15]) s.beam([x, y0, z], [x, y1, z], 0.13, { c: '#cfc8ba', lod: 0.3 });
+  for (let i = 0; i < n; i++) {
+    const h0 = lerp(y0, y1, i / n), h1 = lerp(y0, y1, (i + 1) / n);
+    for (const z of [-Z, Z]) { s.beam([-X, h1, z], [X, h1, z], 0.26, { up: [0, 0, 1] }); if (z < 0) s.beam([i % 2 ? -X : X, h0, z - 0.1], [i % 2 ? X : -X, h1, z - 0.1], 0.18, { up: [0, 0, 1] }); }
+    for (const x of [-X, X]) { s.beam([x, h1, -Z], [x, h1, Z], 0.26, { up: [1, 0, 0] }); s.beam([x, h0, i % 2 ? -Z : Z], [x, h1, i % 2 ? Z : -Z], 0.18, { up: [1, 0, 0] }); }
+    // Vách sáng màu phía sau và hai bên, để giữa lòng tháp luôn có một cột sáng
+    const p = (x: number, z: number, h: number): V3 => [x, h, z], g0 = h0 + 0.2, g1 = h1 - 0.2;
+    for (const e of [-1, 1]) {
+      s.quad(p(-X + 0.25, -Z + 0.3 + e * 0.03, g0), p(X - 0.25, -Z + 0.3 + e * 0.03, g0), p(X - 0.25, -Z + 0.3 + e * 0.03, g1), p(-X + 0.25, -Z + 0.3 + e * 0.03, g1), [0, 0, e], '#cfc8ba');
+    }
+  }
+  // Cầu thang gấp khúc bên phía +X
+  const FL = 38, STEPS = 14, y = (k: number) => lerp(y0, 124.6, k / FL), z0 = -1.68, z1 = 1.68;
+  for (let k = 0; k < FL; k++) {
+    const dir = k % 2 ? -1 : 1, x = dir > 0 ? 4.62 : 5.86, a: V3 = [x, y(k), dir > 0 ? z0 : z1], b: V3 = [x, y(k + 1), dir > 0 ? z1 : z0];
+    for (const e of [-0.56, 0.56]) {
+      s.beam([x + e, a[1], a[2]], [x + e, b[1], b[2]], 0.07, { up: [1, 0, 0], d: 0.24, c: ORANGE, lod: 0.22 });
+      s.beam([x + e, a[1] + 1.05, a[2]], [x + e, b[1] + 1.05, b[2]], 0.055, { c: '#f0a08a', lod: 0.09 });
+      for (let q = 0; q <= 3; q++) { const p = mid(a, b, q / 3); s.beam([x + e, p[1], p[2]], [x + e, p[1] + 1.05, p[2]], 0.04, { lod: 0.08 }); }
+    }
+    for (let q = 0; q < STEPS; q++) { const p = mid(a, b, (q + 0.5) / STEPS); s.beam([x - 0.54, p[1] + 0.08, p[2]], [x + 0.54, p[1] + 0.08, p[2]], 0.26, { d: 0.05, c: '#b53a28', lod: 0.16 }); }
+    s.box('#a8402c', 2.5, 0.08, 0.95, 5.24, b[1] - 0.06, b[2] + dir * 0.5);
+    s.beam([5.24, a[1], a[2]], [5.24, b[1], b[2]], 0.5, { up: [1, 0, 0], d: 0.9, lod: -0.2 });
+  }
+  for (const x of [4, 6.5]) for (const z of [-2.7, 2.7]) s.beam([x, y0, z], [x, y1, z], 0.16);
+  for (let k = 0; k <= FL; k++) {
+    const h = y(k) + 1.35;
+    if (h > y1) break;
+    for (const z of [-2.7, 2.7]) s.beam([4, h, z], [6.5, h, z], 0.08, { lod: 0.14 });
+    s.beam([6.5, h, -2.7], [6.5, h, 2.7], 0.08, { lod: 0.14 });
+    for (const z of [-1.6, -0.55, 0.55, 1.6]) s.beam([6.5, h, z], [6.5, Math.min(y1, h + 2.71), z], 0.035, { c: '#a8a296', lod: 0.07 });
+  }
+}
+
+/** Đài quan sát chính: hộp vuông trắng hai tầng, góc vát, hai dải cửa sổ. Mặt chỉ hướng ra ngoài nên từ trong nhà nhìn xuyên qua được. */
+function mainDeck(s: Steel) {
+  const R = TOWER.deckHalf, CUT = 1.3, IN = 0.32, floor = TOWER.deck, w0 = floor + TOWER.sill, w1 = floor + TOWER.head, w2 = 130.7, w3 = 133.3;
+  s.slab(121.2, 11.4, CUT, SOFFIT, false);
+  s.belt(121.2, 11.4, 124.5, 13.5, CUT, SOFFIT);
+  for (const f of FACES) for (let i = -4; i <= 4; i++) s.beam(f.p(i * 2.45, 121.15, 11.3), f.p(i * 2.85, 124.45, 13.5), 0.2, { up: f.n, c: '#b8b0a2' });
+  for (const f of FACES) for (const i of [-2, -1, 0, 1, 2]) s.beam(f.p(i * 4.4, 121.12, 0), f.p(i * 4.4, 121.12, 11.3), 0.22, { d: 0.16, c: '#b8b0a2' });
+  const lip = (y: number, a: number, b: number, up: boolean) => s.belt(y, a, y, b, CUT, DECK_WHITE, { inward: !up });
+  s.belt(124.5, 13.5, 124.5, R + 0.2, CUT, '#cfc9c0', { inward: true });
+  s.belt(124.5, R + 0.2, 125.0, R + 0.2, CUT, DECK_WHITE); lip(125.0, R + 0.2, R, true);
+  s.belt(125.0, R, w0, R, CUT, DECK_WHITE); lip(w0, R, R - IN, true);
+  s.belt(w0, R - IN, w1, R - IN, CUT, GLASS, { kind: WARM, panes: PANES, seed: 5 });
+  lip(w1, R - IN, R, false); s.belt(w1, R, 129.6, R, CUT, DECK_WHITE);
+  s.belt(129.6, R, 129.6, R + 0.18, CUT, '#cfc9c0', { inward: true }); s.belt(129.6, R + 0.18, 130.0, R + 0.18, CUT, DECK_WHITE); lip(130.0, R + 0.18, R, true);
+  s.belt(130.0, R, w2, R, CUT, DECK_WHITE); lip(w2, R, R - IN, true);
+  s.belt(w2, R - IN, w3, R - IN, CUT, GLASS, { kind: WARM, panes: PANES, seed: 9 });
+  lip(w3, R - IN, R, false); s.belt(w3, R, ROOF - 0.35, R, CUT, DECK_WHITE);
+  s.belt(ROOF - 0.35, R, ROOF - 0.35, R + 0.3, CUT, '#cfc9c0', { inward: true }); s.belt(ROOF - 0.35, R + 0.3, ROOF + 0.95, R + 0.3, CUT, DECK_WHITE);
+  lip(ROOF + 0.95, R + 0.3, R - 0.05, true); s.belt(ROOF, R - 0.05, ROOF + 0.95, R - 0.05, CUT, '#d8d2c6');
+  s.slab(ROOF, R, CUT, '#c9c3b7');
+  // Đố cửa sổ, trùng nhịp với nội thất
+  for (const f of FACES) for (let i = 0; i <= PANES; i++) {
+    const u = lerp(-(R - IN - CUT), R - IN - CUT, i / PANES);
+    for (const [a, b] of [[w0, w1], [w2, w3]]) s.beam(f.p(u, a, R - IN + 0.045), f.p(u, b, R - IN + 0.045), 0.1, { up: f.n, d: 0.08, c: DARK, lod: 0.2 });
+    // Nẹp mỏng chia tấm trên các dải tường trắng
+    for (const [a, b] of [[125.05, w0], [w1, 129.55], [130.05, w2], [w3, ROOF - 0.4]]) s.beam(f.p(u, a, R + 0.02), f.p(u, b, R + 0.02), 0.2, { up: f.n, d: 0.14, c: DECK_WHITE, lod: 0.24 });
+  }
+  // Thiết bị trên mái: phòng máy, ray gondola, tấm anten
+  for (const [x, z, w, d, h] of [[9.6, 9.3, 5, 4.6, 2.6], [-9.8, 9.6, 4.6, 4.2, 2.1], [-9.6, -9.7, 5.2, 4.4, 2.8], [9.8, -9.4, 4.4, 5, 2.3]]) { s.box('#e8e2d5', w, h, d, x, ROOF, z); s.box('#cfc9bd', w + 0.3, 0.18, d + 0.3, x, ROOF + h, z); }
+  for (const f of FACES) {
+    s.beam(f.p(-12.4, ROOF + 1.7, 12.9), f.p(12.4, ROOF + 1.7, 12.9), 0.09, { c: ORANGE, lod: 0.16 });
+    for (let i = -5; i <= 5; i++) s.beam(f.p(i * 2.48, ROOF, 12.9), f.p(i * 2.48, ROOF + 1.7, 12.9), 0.07, { c: ORANGE, lod: 0.13 });
+    for (const u of [-7.6, 7.6]) s.box(WHITE, f.n[0] ? 0.3 : 0.75, 3.4, f.n[0] ? 0.75 : 0.3, ...f.p(u, ROOF + 0.6, 11.9));
+  }
+}
+
+/** Thân trên 135–221 m: một giàn bốn cột duy nhất, thon dần, bên trong có thang kính lên đài trên cùng. */
+function upperBody(s: Steel) {
+  const N = 12, y = (k: number) => ROOF + (221.5 - ROOF) * (1 - Math.pow(1 - k / N, 1.12)), r = (h: number) => towerWidth(h) / 2 - 0.25;
+  for (const f of FACES) for (let k = 0; k < N; k++) {
+    const h0 = y(k), h1 = y(k + 1), a = r(h0), b = r(h1), w = lerp(0.66, 0.42, k / N), up = f.n;
+    const p = (u: number, h: number, v: number) => f.p(u, h, v);
+    s.beam(p(a, h0, a), p(b, h1, b), lerp(0.62, 0.42, k / N), { up });
+    const o = { up, rail: 0.14, lace: 0.08, d: 0.26, pitch: 2.9 };
+    s.laced(p(-a, h0, a), p(b, h1, b), w, o); s.laced(p(a, h0, a), p(-b, h1, b), w, o);
+    s.laced(p(-b, h1, b), p(b, h1, b), w, { ...o, up: UP });
+    const m = (a + b) / 2, hm = (h0 + h1) / 2, X = p(0, lerp(h0, h1, a / (a + b)), m);
+    s.beam(p(-m, hm, m), X, 0.17, { up, lod: 0.32 }); s.beam(p(m, hm, m), X, 0.17, { up, lod: 0.32 }); s.beam(X, p(0, h1, b), 0.14, { up, lod: 0.26 });
+    s.beam(p(-m / 2, lerp(hm, h0, 0.5), (a + m) / 2), p(-m, hm, m), 0.12, { up, lod: 0.2 }); s.beam(p(m / 2, lerp(hm, h0, 0.5), (a + m) / 2), p(m, hm, m), 0.12, { up, lod: 0.2 });
+    s.plate(add(X, up, 0.15), up, 1, 1, 0.05);
+    s.beam(f.p(0, h1, b), FACES[(FACES.indexOf(f) + 1) % 4].p(0, h1, b), 0.2, { lod: 0.36 });
+  }
+  for (const x of [-1.45, 1.45]) {
+    for (const i of [-0.95, 0.95]) for (const j of [-0.95, 0.95]) s.beam([x + i, ROOF, j], [x + i, 221.5, j], 0.14);
+    for (let k = 0; k < 28; k++) {
+      const h = lerp(ROOF + 1.5, 220, k / 27);
+      for (const j of [-0.95, 0.95]) { s.beam([x - 0.95, h, j], [x + 0.95, h, j], 0.09, { lod: 0.16 }); s.beam([x + j, h, -0.95], [x + j, h, 0.95], 0.09, { lod: 0.16 }); }
+    }
+  }
+}
+
+/** Đài trên cùng: trống bát giác nhỏ, cửa kính hơi nghiêng ra ngoài. */
+function topDeck(s: Steel) {
+  const c = (r: number) => r * OCTAGON, k = (a: number, b: number): [number, number] => [c(a), c(b)], white = '#f3eee2', shade = '#cfc9c0', g0 = 224.1, g1 = 226.9;
+  s.slab(220.4, 4.7, c(4.7), SOFFIT, false);
+  s.belt(220.4, 4.7, 222.7, 6.05, k(4.7, 6.05), SOFFIT);
+  s.belt(222.7, 6.05, 222.7, 6.4, k(6.05, 6.4), shade, { inward: true }); s.belt(222.7, 6.4, 223.2, 6.4, c(6.4), white); s.belt(223.2, 6.4, 223.2, 6.1, k(6.4, 6.1), white);
+  s.belt(223.2, 6.1, g0, 6.1, c(6.1), white); s.belt(g0, 6.1, g0, 5.75, k(6.1, 5.75), white);
+  for (let i = 0; i < 2; i++) { const a = lerp(5.75, 6.05, i / 2), b = lerp(5.75, 6.05, (i + 1) / 2); s.belt(lerp(g0, g1, i / 2), a, lerp(g0, g1, (i + 1) / 2), b, k(a, b), '#66809a', { kind: COOL, panes: 3, seed: 3 + i }); }
+  s.belt(g1, 6.05, g1, 6.35, k(6.05, 6.35), shade, { inward: true }); s.belt(g1, 6.35, 228.9, 6.35, c(6.35), white);
+  s.belt(228.9, 6.35, 228.9, 6.05, k(6.35, 6.05), white); s.belt(228.4, 6.05, 228.9, 6.05, c(6.05), shade); s.slab(228.4, 6.1, c(6.1), '#c9c3b7');
+  const P = (r: number, y: number) => corners(r, c(r)).map(([x, z]): V3 => [x, y, z]), a = P(5.82, g0), b = P(6.12, g1);
+  for (let i = 0; i < 8; i++) for (const t of i % 2 ? [0] : [0, 1 / 3, 2 / 3]) { const j = (i + 1) % 8; s.beam(mid(a[i], a[j], t), mid(b[i], b[j], t), 0.13, { c: '#4a5058', lod: 0.2 }); }
+}
+
+/** Đỉnh giàn và anten 229–333 m. */
+function mast(s: Steel, far = false) {
+  const lv = far ? [228, 241, 254] : [228, 234.5, 241, 247.5, 254], r = (h: number) => towerWidth(h) / 2 - 0.2;
+  for (const f of FACES) for (let k = 0; k < lv.length - 1; k++) {
+    const [h0, h1] = [lv[k], lv[k + 1]], a = r(h0), b = r(h1), w = far ? 0.55 : 0.24;
+    s.beam(f.p(a, h0, a), f.p(b, h1, b), far ? 0.8 : 0.4, { up: f.n });
+    s.beam(f.p(-a, h0, a), f.p(b, h1, b), w, { up: f.n }); s.beam(f.p(a, h0, a), f.p(-b, h1, b), w, { up: f.n }); s.beam(f.p(-b, h1, b), f.p(b, h1, b), far ? 0.6 : 0.3, { up: f.n });
+  }
+  for (const [h, w] of [[238, 8.4], [254, 7]]) {
+    s.box(paint(h), w, 0.3, w, 0, h, 0);
+    if (!far) for (const f of FACES) { s.beam(f.p(-w / 2, h + 1.2, w / 2), f.p(w / 2, h + 1.2, w / 2), 0.09, { lod: 0.16 }); for (let i = 0; i <= 5; i++) s.beam(f.p(-w / 2 + (i * w) / 5, h, w / 2), f.p(-w / 2 + (i * w) / 5, h + 1.2, w / 2), 0.07, { lod: 0.14 }); }
+  }
+  // Chảo thu phát hình trống, gắn quanh thân
+  const drums: [number, number, number, number][] = [[0, 232, -1.5, 2.3], [0, 232.2, 1.7, 1.7], [1, 233.4, 0.6, 2.5], [2, 231.8, -1, 2], [2, 243, 1, 1.8], [3, 232.6, 0.4, 2.3], [3, 242.4, -0.8, 1.9], [0, 243.2, 0.3, 2.1], [1, 245, -0.6, 1.6]];
+  for (const [f, h, u, d] of far ? drums.slice(0, 5) : drums) {
+    const v = r(h) + 0.5, n = FACES[f];
+    s.tube(n.p(u, h, v), n.p(u, h, v + 0.75), d / 2, d / 2, far ? 6 : 10, '#f6f3ea');
+    if (!far) { s.beam(n.p(u, h, v - 0.9), n.p(u, h, v), 0.22, { c: '#8a8a86' }); s.tube(n.p(u, h, v + 0.75), n.p(u, h, v + 0.95), d / 2.3, d / 4, 10, '#dcd8cd'); }
+  }
+  // Cột vuông với các hàng tấm lưỡng cực như răng lược
+  const box = (h: number) => lerp(1.3, 0.95, (h - 254) / 36);
+  for (const [a, b] of [[254.3, 272], [272, 290]]) s.beam([0, a, 0], [0, b, 0], box((a + b) / 2) * 1.7, { up: [0, 0, 1], cap: true });
+  const rows = far ? 7 : 14;
+  for (let i = 0; i < rows; i++) for (const f of FACES) {
+    const h = 255.4 + (i + 0.5) * (34 / rows), v = box(h) + 0.55;
+    if (far) { s.beam(f.p(0, h - 1.4, v), f.p(0, h + 1.4, v), 1.4, { up: f.n, d: 0.4, c: paint(h) === WHITE ? '#e9e3d6' : '#d2452a' }); continue; }
+    s.box(paint(h) === WHITE ? '#fbf8f0' : '#cf4227', f.n[0] ? 0.14 : 1.6, 1.25, f.n[0] ? 1.6 : 0.14, ...f.p(0, h - 0.6, v));
+    for (const u of [-0.55, 0.55]) s.beam(f.p(u, h, v - 0.6), f.p(u, h, v), 0.12, { lod: 0.24 });
+    for (const e of [-0.35, 0.35]) s.beam(f.p(-0.72, h + e, v + 0.22), f.p(0.72, h + e, v + 0.22), 0.07, { lod: 0.14, c: '#8d8a84' });
+  }
+  s.box(paint(290), 3, 0.25, 3, 0, 290, 0);
+  // Cột tròn ba nấc, các chữ thập bức xạ và kim thu lôi: đỉnh đúng 333 m
+  for (const [a, b, d] of [[290.2, 306, 1.25], [306, 319, 0.85], [319, 331.5, 0.45]]) {
+    const cut = [ROOF + BAND * 6].filter((h) => h > a && h < b), ys = [a, ...cut, b];
+    for (let i = 0; i < ys.length - 1; i++) s.beam([0, ys[i], 0], [0, ys[i + 1], 0], d * 0.94, { up: [0, 0, 1], cap: true });
+  }
+  s.beam([0, 331.5, 0], [0, TOWER.height, 0], 0.14, { up: [0, 0, 1], c: '#8c8c88' });
+  for (let i = 0; i < 6; i++) {
+    const h = 296 + i * 4.4, L = 1.35;
+    for (const [x, z] of [[1, 0], [0, 1]]) { s.beam([-x * L, h, -z * L], [x * L, h, z * L], far ? 0.4 : 0.2, { d: far ? 0.8 : 0.5 }); if (!far) for (const e of [-1, 1]) s.beam([x * L * e, h - 0.75, z * L * e], [x * L * e, h + 0.75, z * L * e], 0.13); }
+  }
+}
+
+/** Bốn móng bê tông: bệ vát, đế thép, rào lưới xanh. Mép rào là khối chặn. */
+const PAD = 5.6;
+function footings(s: Steel) {
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) s.at(sx * 44, 0, sz * 44, 0, () => {
+    s.belt(-0.6, 5, 0.75, 5, 0.25, CONCRETE); s.belt(0.75, 5, 1.2, 4.72, 0.25, '#c8c2b5'); s.slab(1.2, 4.72, 0.25, '#beb7a9');
+    s.belt(0, 5.03, 0.22, 5.03, 0.25, '#8c8f78');
+    const { b } = legAt(1.35);
+    for (const x of [-b, b]) for (const z of [-b, b]) {
+      s.box('#a39d90', 2.1, 0.12, 2.1, x, 1.2, z); s.box('#b23a24', 1.65, 0.14, 1.65, x, 1.32, z);
+      for (const i of [-1, 1]) for (const j of [-1, 1]) s.tube([x + i * 0.64, 1.46, z + j * 0.64], [x + i * 0.64, 1.62, z + j * 0.64], 0.07, 0.07, 6, '#6e6a63');
+      // Đế đúc thuôn theo hướng thanh đứng nghiêng vào trong
+      const e = (h: number, w: number) => ([[-w, w], [w, w], [w, -w], [-w, -w]] as const).map(([i, j]): V3 => { const g = legAt(h); return [sx * (g.c + (x * sx > 0 ? g.b : -g.b)) - sx * 44 + i, h, sz * (g.c + (z * sz > 0 ? g.b : -g.b)) - sz * 44 + j]; });
+      for (const [h0, r0, h1, r1] of [[1.46, 0.72, 1.62, 0.7], [1.62, 0.62, 2.7, 0.44]]) { const p = e(h0, r0), q = e(h1, r1); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; s.quad(p[i], p[j], q[j], q[i], ([[0, 0.2, 1], [1, 0.2, 0], [0, 0.2, -1], [-1, 0.2, 0]] as const)[i], '#c23f26'); } s.quad(q[0], q[1], q[2], q[3], UP, '#c23f26'); }
+    }
+    for (const f of FACES) {
+      const g = '#4f7d5b', v = PAD;
+      for (const h of [0.12, 0.62, 1.12]) s.beam(f.p(-v, h, v), f.p(v, h, v), 0.045, { c: g, lod: 0.1 });
+      s.box('#40633b', f.n[0] ? 0.56 : v * 2 + 1.7, 0.44, f.n[0] ? v * 2 + 1.7 : 0.56, ...f.p(0, 0, v + 0.6)); // lõi luống đỗ quyên
+      for (let i = 0; i <= 28; i++) s.beam(f.p(-v + (i * v) / 14, 0, v), f.p(-v + (i * v) / 14, i % 4 ? 1.1 : 1.22, v), i % 4 ? 0.018 : 0.07, { c: g, lod: i % 4 ? 0.04 : 0.12 });
+    }
+  });
+}
+
+/** Hàng rào đỗ quyên quanh bốn chân, nở điểm hoa hồng. */
+function azaleas() {
+  const blobs: Blob[] = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const f of FACES) for (let i = 0; i < 12; i++) { const p = f.p(-6.2 + i * 1.02, 0.36, PAD + 0.62); blobs.push({ x: sx * 44 + p[0], y: 0.34, z: sz * 44 + p[2], r: 0.62 }); }
+  const g = crown(blobs, 2600, 0.2, 77, 0.95), c = g.attributes.color as THREE.BufferAttribute, r = rng(4), t = new THREE.Color();
+  for (let i = 0; i < c.count; i += 6) { const top = g.attributes.position.getY(i) > 0.5; t.set(r() < (top ? 0.42 : 0.12) ? ['#f284ad', '#ffb3cd', '#e4568c'][Math.floor(r() * 3)] : ['#5f9350', '#6fa35a', '#517f49'][Math.floor(r() * 3)]); for (let k = i; k < i + 6; k++) c.setXYZ(k, c.getX(k) * t.r, c.getY(k) * t.g, c.getZ(k) * t.b); }
+  const m = new THREE.Mesh(g, windy(new THREE.MeshLambertMaterial({ map: leafTexture(), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), { sway: 0.6 }));
+  m.receiveShadow = true;
+  return m;
+}
+
+// ——— Biển chữ ———
+interface Board extends SignSpec { x: number; y: number; z: number; bw: number; bh: number; ry?: number; rx?: number }
+/** Gộp mọi biển chữ vào một ảnh và một mesh. */
+function boards(list: Board[], sky: Sky, haze: number, power = 0.62) {
+  const W = 1024, cv = document.createElement('canvas'), pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  let cx = 0, cy = 0, row = 0;
+  const rects = list.map((b) => { const w = b.w ?? 512, h = b.h ?? 128; if (cx + w > W) { cx = 0; cy += row + 2; row = 0; } const r = { x: cx, y: cy, w, h }; cx += w + 2; row = Math.max(row, h); return r; });
+  cv.width = W; cv.height = 2 ** Math.ceil(Math.log2(cy + row));
+  const c = cv.getContext('2d')!, m = new THREE.Matrix4(), v = new THREE.Vector3();
+  list.forEach((b, i) => {
+    const t = textSign(b), r = rects[i];
+    c.drawImage(t.image as HTMLCanvasElement, r.x, r.y); t.dispose();
+    m.makeRotationFromEuler(new THREE.Euler(b.rx ?? 0, b.ry ?? 0, 0, 'YXZ')).setPosition(b.x, b.y, b.z);
+    const n = new THREE.Vector3(0, 0, 1).transformDirection(m).toArray(), k = i * 4;
+    for (const [x, y] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      pos.push(...v.set((x - 0.5) * b.bw, (y - 0.5) * b.bh, 0).applyMatrix4(m).toArray()); nor.push(...n);
+      uv.push((r.x + 0.5 + x * (r.w - 1)) / W, 1 - (r.y + 0.5 + (1 - y) * (r.h - 1)) / cv.height);
+    }
+    idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const mat = new THREE.MeshLambertMaterial({ map, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: map, fog: false });
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, sky.uniforms(), { uGlow: shared.glow, uHaze: { value: 1 / haze } });
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uGlow, uHaze; uniform vec3 uTop, uMid, uLow; ${SKY_GLSL}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= .08 + smoothstep(.08, .85, uGlow) * ${power.toFixed(2)};`)
+      .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, skyAt(0.), (1. - exp(-length(vViewPosition) * uHaze)) * .85);\n#include <opaque_fragment>');
+  };
+  return new THREE.Mesh(g, mat);
+}
+
+// ——— FootTown ———
+const FOOT_BOARDS: Board[] = [
+  { text: 'TOKYO TOWER', bg: '#f8f2e6', fg: '#dd3f26', w: 1022, h: 128, size: 0.86, x: 0, y: 24.45, z: 22.83, bw: 27, bh: 3.3 },
+  { text: '東京タワー', bg: '#dd4427', fg: '#fffaf0', w: 500, h: 100, size: 0.8, x: 0, y: 5.34, z: 27.83, bw: 6.4, bh: 1.28 },
+  { text: 'FOOT TOWN', bg: null, fg: '#b8452c', w: 500, h: 100, size: 0.8, font: 'body', x: -22.6, y: 21.36, z: 23.08, bw: 5, bh: 1 },
+  { text: '正面玄関  ENTRANCE', bg: '#d4432a', fg: '#ffffff', w: 512, h: 64, font: 'body', x: 0, y: 3.62, z: 22.58, bw: 6.4, bh: 0.55 },
+  { text: '展望台 150m', bg: '#2f4a6b', fg: '#ffffff', w: 100, h: 440, vertical: true, font: 'body', x: -8.75, y: 10.6, z: 23.45, bw: 1.35, bh: 6 },
+  { text: 'おみやげ', bg: '#d4432a', fg: '#fff6e6', w: 100, h: 440, vertical: true, font: 'body', x: 8.75, y: 10.6, z: 23.45, bw: 1.35, bh: 6 },
+  { text: '333', bg: null, fg: '#f7f1e2', w: 420, h: 200, size: 0.95, x: 0, y: 22.09, z: 13.4, bw: 11, bh: 5.4, rx: -Math.PI / 2 },
+];
+
+/** FootTown: toà nhà năm tầng nằm gọn giữa bốn chân, mặt tiền kính hướng +Z. */
+function footTown(s: Steel) {
+  const { w: W, d: D, h: H } = TOWER.footTown, F = 4.4, REC = 0.42, wall = '#e6dac4', trim = '#f6f0e3', base = '#ab9c85', glass = '#4f6a80', door = 4.6, deep = 3.4;
+  const r = rng(12);
+  const facade = (L: number, front: boolean) => {
+    const E = L / 2, pier = 1.7, x0 = -E + pier, x1 = E - pier, n = Math.round((x1 - x0) / 2.9);
+    const rect = (a: number, b: number, y0: number, y1: number, z: number, c: string, kind = SOLID, seed = 0) => s.quad([a, y0, z], [b, y0, z], [b, y1, z], [a, y1, z], [0, 0, 1], c, kind, seed);
+    const flat = (a: number, b: number, y: number, z0: number, z1: number, up: boolean, c: string) => s.quad([a, y, z0], [b, y, z0], [b, y, z1], [a, y, z1], [0, up ? 1 : -1, 0], c);
+    for (const e of [-1, 1]) { rect(Math.min(e * E, e * (E - pier)), Math.max(e * E, e * (E - pier)), F, H, 0, wall); s.box(trim, 0.5, H - F, 0.24, e * (E - 0.25), F, 0.02); }
+    for (let f = 1; f <= 4; f++) {
+      const y = F * f, a = y + 1.05, b = y + 3.3;
+      rect(x0, x1, f === 1 ? F : y - 1.1, a, 0, wall);
+      flat(x0, x1, a, -REC, 0, true, trim); flat(x0, x1, b, -REC, 0, false, '#b3a68f');
+      for (let i = 0; i < n; i++) rect(lerp(x0, x1, i / n), lerp(x0, x1, (i + 1) / n), a, b, -REC, glass, WARM, r());
+      for (let i = 0; i <= n; i++) s.box(trim, 0.2, b - a, 0.5, lerp(x0, x1, i / n), a, -REC / 2 + 0.06);
+      s.box(trim, L + 0.3, 0.16, 0.34, 0, y - 0.08, 0.1);
+      s.beam([x0, a + 1.5, -REC + 0.06], [x1, a + 1.5, -REC + 0.06], 0.08, { c: '#e9e2d2', lod: 0.14 });
+    }
+    rect(x0, x1, F * 4 + 3.3, H, 0, wall);
+    s.box(trim, L + 0.5, 0.3, 0.5, 0, H - 0.15, 0.05);
+    // Tầng trệt
+    const cols = Math.round(L / 5.8);
+    if (!front) {
+      rect(-E, E, 0, F, 0, base); s.box('#8d7f69', L + 0.1, 0.5, 0.16, 0, 0, 0.04);
+      for (let i = 0; i < cols; i++) {
+        const x = lerp(-E, E, (i + 0.5) / cols);
+        if (i % 3 === 1) { s.box('#4f6a72', 2.2, 2.7, 0.14, x, 0, 0.05); s.box(trim, 2.6, 0.16, 0.3, x, 2.7, 0.1); s.box('#cfd8d8', 0.06, 2.5, 0.18, x, 0.1, 0.05); }
+        else { rect(x - 1.9, x + 1.9, 1.3, 3.5, 0.05, glass, WARM, r()); s.box(trim, 4.1, 0.16, 0.3, x, 1.14, 0.08); s.box(trim, 0.14, 2.2, 0.16, x, 1.3, 0.06); s.box(trim, 4.1, 0.14, 0.2, x, 3.5, 0.08); }
+      }
+      return;
+    }
+    for (const e of [-1, 1]) {
+      const a = e * door, b = e * E, m = 4;
+      for (let i = 0; i < m; i++) {
+        const u = lerp(a, b, i / m), v = lerp(a, b, (i + 1) / m), l = Math.min(u, v), h = Math.max(u, v);
+        rect(l, h, 0.4, 3.9, -0.5, '#6d8794', WARM, 0.55 + r() * 0.45); s.box('#c9bda6', 0.75, F, 0.85, v + (i === m - 1 ? -e * 0.36 : 0), 0, -0.36);
+        for (const t of [1 / 3, 2 / 3]) s.box(DARK, 0.09, 3.5, 0.1, lerp(l, h, t), 0.4, -0.46);
+      }
+      const l = Math.min(a, b), h = Math.max(a, b);
+      s.box('#8d7f69', h - l, 0.4, 0.62, (l + h) / 2, 0, -0.36); rect(l, h, 3.9, F, 0, trim); flat(l, h, 3.9, -0.5, 0, false, '#cfc4ae'); s.box(DARK, h - l, 0.1, 0.1, (l + h) / 2, 2.85, -0.46);
+      // Khung cửa chính
+      s.box(ORANGE, 0.6, 4, 0.95, e * door, 0, -0.18);
+      s.quad([a, 0, -deep], [a, 0, -0.5], [a, 3.9, -0.5], [a, 3.9, -deep], [-e, 0, 0], '#7d95a0', WARM, 0.8);
+    }
+    rect(-door, door, 3.9, F, 0, trim); s.box(ORANGE, door * 2 + 0.6, 0.62, 0.95, 0, 3.3, -0.18);
+    flat(-door, door, 3.9, -deep, 0, false, '#efe6d4'); flat(-door, door, 0.03, -deep, 0.6, true, '#8a7d70');
+    for (const z of [-1.1, -2.3]) s.box('#ffe9c2', door * 2 - 1.6, 0.05, 0.16, 0, 3.83, z, LAMP);
+    for (let i = 0; i < 4; i++) { const a = lerp(-door, door, i / 4), b = lerp(-door, door, (i + 1) / 4); rect(a, b, 0.03, 3.9, -deep, '#7d95a0', WARM, 0.9 + 0.03 * i); s.box('#d8d2c4', 0.12, 3.86, 0.14, b - (i === 3 ? 0.06 : 0), 0.03, -deep + 0.06); s.box('#d8d2c4', b - a, 0.12, 0.14, (a + b) / 2, 2.5, -deep + 0.06); }
+    for (const x of [-0.32, 0.32]) s.box('#b9c0c0', 0.05, 1, 0.08, x, 0.8, -deep + 0.17);
+    // Khối kính giữa mặt tiền với khung cam
+    const A = 7, Z = 0.95, y0 = 4.9, y1 = 20.6, gx = 6, gy = 6;
+    for (let i = 0; i < gx; i++) for (let j = 0; j < gy; j++) rect(lerp(-A, A, i / gx), lerp(-A, A, (i + 1) / gx), lerp(y0, y1, j / gy), lerp(y0, y1, (j + 1) / gy), Z, '#7d9aa8', WARM, 0.35 + 0.65 * r());
+    for (let i = 0; i <= gx; i++) s.box(i % 6 ? '#c9472f' : ORANGE, i % 6 ? 0.16 : 0.6, y1 - y0, i % 6 ? 0.24 : 1.3, lerp(-A, A, i / gx), y0, i % 6 ? Z + 0.06 : Z - 0.45);
+    for (let j = 0; j <= gy; j++) s.box(j % 6 ? '#c9472f' : ORANGE, A * 2 + 0.6, j % 6 ? 0.14 : 0.5, j % 6 ? 0.2 : 1.3, 0, lerp(y0, y1, j / gy) - (j % 6 ? 0.07 : 0.25), j % 6 ? Z + 0.05 : Z - 0.45);
+    // Mái hiên
+    s.box('#f3eddf', 24, 0.42, 5.2, 0, 4.32, 2.5); s.box(ORANGE, 24.1, 0.2, 5.3, 0, 4.24, 2.5); s.box('#f3eddf', 23.6, 0.06, 4.8, 0, 4.2, 2.5);
+    for (const x of [-9.6, -4.8, 0, 4.8, 9.6]) s.box('#ffe9c2', 2.6, 0.04, 0.3, x, 4.17, 2.7, LAMP);
+    for (const x of [-11.2, -6, 6, 11.2]) { s.tube([x, 0, 4.6], [x, 4.24, 4.6], 0.13, 0.13, 8, '#efe9dc'); s.tube([x, 0, 4.6], [x, 0.3, 4.6], 0.22, 0.2, 8, '#8d7f69'); }
+  };
+  s.box('#c9462c', 27.5, 3.8, 0.24, 0, H + 0.55, D / 2 - 0.32); s.box('#c9462c', 6.8, 1.6, 0.16, 0, 4.52, D / 2 + 4.72);
+  for (const x of [-11, -4, 4, 11]) s.beam([x, H + 3.4, D / 2 - 0.45], [x, H, D / 2 - 3], 0.16, { c: '#8a8a86' });
+  s.at(0, 0, D / 2, 0, () => facade(W, true)); s.at(0, 0, -D / 2, Math.PI, () => facade(W, false));
+  s.at(W / 2, 0, 0, Math.PI / 2, () => facade(D, false)); s.at(-W / 2, 0, 0, -Math.PI / 2, () => facade(D, false));
+  // Sân thượng: sàn gỗ, thảm cỏ, lan can, băng ghế, giàn nóng điều hoà
+  const roof = (x0: number, x1: number, z0: number, z1: number, y: number, c: string) => s.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], UP, c);
+  roof(-W / 2, W / 2, -D / 2, D / 2, H, '#b9ad97');
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 2; j++) roof(-22.5 + i * 5, -17.7 + i * 5, 7.2 + j * 6.4, 13.4 + j * 6.4, H + 0.05, (i + j) % 2 ? '#a9866a' : '#b08d70');
+  roof(-25, -9, -19, -6.6, H + 0.05, '#7fa65a'); roof(9, 25, -19, -6.6, H + 0.05, '#7fa65a');
+  for (const x of [-17, 17]) { roof(x - 6.4, x + 6.4, -13.2, -12.4, H + 0.09, '#eadfc8'); roof(x - 0.4, x + 0.4, -18.4, -7.2, H + 0.09, '#eadfc8'); }
+  for (const [x, z, w, d] of [[0, D / 2 - 0.3, W, 0.6], [0, -D / 2 + 0.3, W, 0.6], [W / 2 - 0.3, 0, 0.6, D], [-W / 2 + 0.3, 0, 0.6, D]]) s.box(trim, w, 0.35, d, x, H, z);
+  for (const f of FACES) { const e = f.n[0] ? D / 2 : W / 2, v = (f.n[0] ? W : D) / 2 - 0.3, n = Math.round(e / 1.3) * 2; for (const h of [0.75, 1.25]) s.beam(f.p(-e + 0.3, H + h, v), f.p(e - 0.3, H + h, v), 0.07, { c: '#f3eee2', lod: 0.12 }); for (let i = 0; i <= n; i++) s.beam(f.p(lerp(-e + 0.3, e - 0.3, i / n), H + 0.3, v), f.p(lerp(-e + 0.3, e - 0.3, i / n), H + 1.25, v), 0.06, { c: '#f3eee2', lod: 0.1 }); }
+  // Nhà thang ở chân giếng thang máy
+  s.box('#e8e0d0', 13.4, 3.5, 7.4, 1.6, H, 0); s.box(ORANGE, 13.9, 0.3, 7.9, 1.6, H + 3.5, 0); s.box('#4f6a72', 1.6, 2.3, 0.12, 5.4, H, 3.74); s.box('#ffe9c2', 1.5, 0.12, 0.16, 5.4, H + 2.45, 3.78, LAMP);
+  for (const x of [-3.6, -0.6, 2.4]) s.quad([x - 1.2, H + 1, 3.76], [x + 1.2, H + 1, 3.76], [x + 1.2, H + 2.6, 3.76], [x - 1.2, H + 2.6, 3.76], [0, 0, 1], glass, WARM, 0.7);
+  for (const x of [-20, -12, 12, 20]) { s.box('#8a5f42', 2.6, 0.1, 0.55, x, H + 0.42, 17.2); for (const e of [-1, 1]) s.box('#6d6f70', 0.1, 0.42, 0.45, x + e, H, 17.2); s.box('#cdbfa6', 2.8, 0.6, 0.9, x, H, 19.8); s.box('#e98fb0', 2.6, 0.3, 0.7, x, H + 0.6, 19.8); s.box('#5f9350', 2.7, 0.14, 0.8, x, H + 0.56, 19.8); }
+  for (const x of [-26, -23.6, 23.6, 26]) for (const z of [-2.6, 0.2, 3]) { s.box('#d5d6d1', 1.7, 1.5, 1.5, x, H + 0.15, z); s.tube([x, H + 1.65, z], [x, H + 1.74, z], 0.55, 0.55, 8, '#6f7476'); }
+}
+
+// ——— Đèn ———
+/** 180 đèn Landmark Light đặt trong lòng giàn, cùng vài nguồn phụ chỉ để tô tường đài và mặt tiền. */
+function landmarkLamps(): Lamp[] {
+  const L: Lamp[] = [], put = (p: P3, power: number) => L.push({ p, power, show: true }), fill = (p: P3, power: number) => L.push({ p, power });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const h of [6, 14.5, 23, 33]) { const { c, b } = legAt(h); put([sx * (c - b * 0.4), h, sz * (c + b * 0.4)], 52 + h * 0.8); put([sx * (c + b * 0.4), h, sz * (c - b * 0.4)], 52 + h * 0.8); }
+  for (const f of FACES) { const { c } = legAt(40); for (let i = 0; i < 8; i++) put(f.p(c * ((i + 0.5) / 4 - 1) * 0.86, 38.8, c), 105); }
+  BODY_LEVELS.slice(1, 8).forEach((h, k) => { const { c, b } = legAt(h), P = 100 + k * 10; for (const f of FACES) { put(f.p(0, h - 0.7, c), P * 1.15); put(f.p(c - b * 0.7, h - 0.7, c - b * 0.7), P); } });
+  for (const f of FACES) { put(f.p(5.4, 116.6, 9.2), 150); put(f.p(-5.4, 116.6, 9.2), 150); }
+  for (let k = 0; k < 11; k++) { const h = 137.5 + k * 7.5, r = towerWidth(h) / 2 - 1; for (const f of FACES) put(f.p(r * 0.5, h, r * 0.86), 62 * (0.65 + 0.7 * Math.exp(-(((h - 178) / 26) ** 2)))); }
+  for (const h of [230.5, 249]) for (const f of FACES) put(f.p(1.4, h, 2.2), 26);
+  for (const f of FACES) for (const u of [-10, 0, 10]) fill(f.p(u, 119.5, 21), 95);
+  for (const f of FACES) { fill(f.p(0, 217, 11), 55); fill(f.p(0, 255.5, 5), 22); fill(f.p(0, 268, 6), 30); fill(f.p(0, 282, 6), 26); fill(f.p(0, 298, 6), 26); fill(f.p(0, 315, 6), 18); }
+  for (let i = -4; i <= 4; i++) { fill([i * 6.4, 0.5, 27.5], 9); fill([i * 6.4, 5, 26.5], 8); }
+  for (const f of FACES.slice(1)) for (let i = -3; i <= 3; i++) fill(f.p(i * 6.6, 0.4, f.n[0] ? 33 : 27), 11);
+  return L;
+}
+
+/** Mọi đốm đèn: 180 đèn chiếu, 268 đèn Diamond Veil trên 17 tầng, 13 đèn báo máy bay, 36 đèn báo giờ. */
+function dots(lamps: Lamp[]): Dot[] {
+  const D: Dot[] = lamps.filter((l) => l.show).map((l) => ({ p: l.p, size: l.p[1] > 130 ? 1.7 : 2.2, kind: P_LAND, seed: 0 })), r = rng(9);
+  const tiers = [...Array.from({ length: 9 }, (_, i) => 43 + i * 9.375), ...Array.from({ length: 8 }, (_, i) => 140 + i * 15.43)];
+  for (const [i, h] of tiers.entries()) {
+    const e = h < 125 ? legAt(h).c + legAt(h).b : towerWidth(h) / 2, n = i === tiers.length - 1 ? 3 : 4;
+    for (const f of FACES) for (let k = 0; k < n; k++) D.push({ p: f.p(e * ((2 * k + 1) / n - 1), h, e + 0.35), size: h < 125 ? 4.4 : 3.6, kind: P_VEIL, seed: (i * 0.37 + r() * 0.5) % 1 });
+  }
+  for (const [h, e] of [[137.3, 13.4], [229.4, 4.4], [255.6, 3.4]]) for (const x of [-e, e]) for (const z of [-e, e]) D.push({ p: [x, h, z], size: 3.2, kind: P_RED, seed: 0 });
+  D.push({ p: [0, TOWER.height, 0], size: 3.4, kind: P_RED, seed: 0.5 });
+  for (const f of FACES) for (let i = 0; i < 7; i++) D.push({ p: f.p((i - 3) * 4, ROOF + 1.25, TOWER.deckHalf + 0.45), size: 1.8, kind: P_CROWN, seed: 0 });
+  for (const [x, z] of corners(6.5, 6.5 * OCTAGON)) D.push({ p: [x, 229.2, z], size: 1.8, kind: P_CROWN, seed: 0 });
+  return D;
+}
+
+// ——— Bản xa ———
+/** Dưới 6 nghìn tam giác: thanh to và thưa hơn, cùng đường viền, cùng dải màu, cùng ánh đèn. */
+function farTower(s: Steel) {
+  const low = [0, 19, RING_LOW, RING_TOP], high = [RING_TOP, 60, 76, 91, 106, 122];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const P = (i: number, j: number, h: number): V3 => { const { c, b } = legAt(h); return [sx * (c + i * b), h, sz * (c + j * b)]; };
+    for (let k = 0; k < low.length - 1; k++) {
+      const [h0, h1] = [low[k], low[k + 1]];
+      for (const [i, j] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) s.beam(P(i, j, h0), P(i, j, h1), 1, { up: [sx, 0, 0] });
+      for (const [a, b] of [[[1, -1], [1, 1]], [[-1, 1], [1, 1]], [[-1, -1], [-1, 1]], [[-1, -1], [1, -1]]]) { s.beam(P(a[0], a[1], h0), P(b[0], b[1], h1), 0.5); s.beam(P(b[0], b[1], h0), P(a[0], a[1], h1), 0.5); }
+    }
+    for (let k = 0; k < high.length - 1; k++) for (const [i, j] of [[1, 1], [1, -1], [-1, 1]]) s.beam(P(i, j, high[k]), P(i, j, high[k + 1]), 0.8, { up: [sx, 0, 0] });
+  }
+  for (const f of FACES) {
+    const inner = (h: number) => { const { c, b } = legAt(h); return c - b; }, u0 = inner(21);
+    const N = (t: number, lift: number): V3 => { const h = Math.min(RING_LOW, 21 + lift + 14.4 * Math.pow(Math.max(0, 1 - t * t), 0.43)), { c, b } = legAt(h); return f.p(u0 * t, h, c + b); };
+    for (let i = 0; i < 8; i++) { const a = i / 4 - 1, b = (i + 1) / 4 - 1; s.beam(N(a, 0), N(b, 0), 0.8, { up: f.n }); s.beam(N(a, 3), N(b, 3), 0.5, { up: f.n }); s.beam(N(i % 2 ? a : b, 0), N(i % 2 ? b : a, 3), 0.4, { up: f.n }); }
+    for (const h of [RING_LOW, RING_TOP]) { const { c, b } = legAt(h); s.beam(f.p(b - c, h, c + b), f.p(c - b, h, c + b), 0.9, { up: f.n }); }
+    for (let i = 0; i < 9; i++) { const { c, b } = legAt(40), t = (k: number) => ((k / 9) * 2 - 1) * (c - b); s.beam(f.p(t(i), i % 2 ? RING_TOP : RING_LOW, c + b), f.p(t(i + 1), i % 2 ? RING_LOW : RING_TOP, c + b), 0.4, { up: f.n }); }
+    for (let k = 0; k < high.length - 1; k++) {
+      const [h0, h1] = [high[k], high[k + 1]], a = legAt(h0), b = legAt(h1), L = (t: number) => f.p((a.c - a.b) * t, h0, a.c + a.b), H = (t: number) => f.p((b.c - b.b) * t, h1, b.c + b.b);
+      for (const [p, q] of k < 2 ? [[-1, 0], [0, 1]] : [[-1, 1]]) { s.beam(L(p), H(q), 0.6, { up: f.n }); s.beam(L(q), H(p), 0.6, { up: f.n }); }
+      s.beam(H(-1), H(1), 0.7, { up: f.n });
+    }
+    for (let k = 0; k < 8; k++) {
+      const y = (i: number) => lerp(ROOF, 221.5, 1 - Math.pow(1 - i / 8, 1.12)), r = (h: number) => towerWidth(h) / 2 - 0.25, a = r(y(k)), b = r(y(k + 1));
+      s.beam(f.p(a, y(k), a), f.p(b, y(k + 1), b), 0.75, { up: f.n }); s.beam(f.p(-a, y(k), a), f.p(b, y(k + 1), b), 0.42, { up: f.n }); s.beam(f.p(a, y(k), a), f.p(-b, y(k + 1), b), 0.42, { up: f.n }); s.beam(f.p(-b, y(k + 1), b), f.p(b, y(k + 1), b), 0.45, { up: f.n });
+    }
+  }
+  s.beam([0, 22, 0], [0, 122, 0], 4.2, { c: '#cf9a84' }); s.beam([0, ROOF, 0], [0, 221, 0], 1.6, { c: '#c98a78' });
+  const R = TOWER.deckHalf, k = 1.3, w = '#f3eee2';
+  s.slab(121.2, 11.4, k, SOFFIT, false); s.belt(121.2, 11.4, 124.5, R, k, SOFFIT); s.belt(124.5, R, 125.9, R, k, w); s.belt(125.9, R, 128.5, R, k, GLASS, { kind: WARM, panes: 3 }); s.belt(128.5, R, 130.7, R, k, w); s.belt(130.7, R, 133.3, R, k, GLASS, { kind: WARM, panes: 3 }); s.belt(133.3, R, 136, R, k, w); s.slab(136, R, k, '#c9c3b7');
+  const c = (r: number) => r * OCTAGON;
+  s.belt(220.4, 4.7, 222.7, 6.2, [c(4.7), c(6.2)], SOFFIT); s.belt(222.7, 6.2, 224.1, 6.2, c(6.2), w); s.belt(224.1, 6.2, 226.9, 6.2, c(6.2), '#66809a', { kind: COOL }); s.belt(226.9, 6.2, 229, 6.2, c(6.2), w); s.slab(229, 6.2, c(6.2), '#c9c3b7');
+  mast(s, true);
+  const { w: fw, d: fd, h: fh } = TOWER.footTown;
+  s.box('#e6dac4', fw, fh, fd, 0, 0, 0);
+  for (const f of FACES) { const e = (f.n[0] ? fd : fw) / 2 - 1.7, v = (f.n[0] ? fw : fd) / 2 + 0.4; for (const [y0, y1] of [[1, 4], [5.5, 7.7], [9.9, 12.1], [14.3, 16.5], [18.7, 20.9]]) s.quad(f.p(-e, y0, v), f.p(e, y0, v), f.p(e, y1, v), f.p(-e, y1, v), f.n, '#4f6a80', WARM, 0.5 + 0.02 * y0); }
+}
+
+/** Cabin thang máy: thân sơn cam, cửa kính sáng đèn hai mặt. */
+function liftCar(s: Steel) {
+  s.box('#d9d2c4', 1.9, 0.5, 1.8, 0, 0, 0); s.box('#d9d2c4', 1.9, 0.35, 1.8, 0, 2.3, 0);
+  for (const x of [-0.86, 0.86]) for (const z of [-0.82, 0.82]) s.box(ORANGE, 0.16, 1.8, 0.16, x, 0.5, z);
+  for (const [x, z, w, d] of [[0, 0.84, 1.6, 0.04], [0, -0.84, 1.6, 0.04], [0.88, 0, 0.04, 1.5], [-0.88, 0, 0.04, 1.5]]) s.box('#ffe2a8', w, 1.8, d, x, 0.5, z, WARM, 1);
+}
+
+export interface TowerOptions {
+  /** 'near': đứng dưới chân tháp tới khoảng 600 m. 'far': chỉ làm phông nền. */
+  detail?: 'near' | 'far';
+  /** Khoảng cách (m) mà sương xa nuốt khoảng 60% màu tháp. Mặc định 2600. */
+  haze?: number;
+  /** Máy yếu (Region.lite): bỏ giằng nhỏ và đinh tán, còn khoảng một nửa số tam giác. */
+  lite?: boolean;
+  /** Bật Diamond Veil ngay từ đầu. */
+  veil?: boolean;
+  /** Độ mạnh của quầng sáng trong lòng tháp ban đêm, mặc định 0.42. */
+  halo?: number;
+}
+
+/** Tháp Tokyo 333 m. Đêm: Landmark Light cam vàng, hoặc rèm đèn Diamond Veil. */
+export class TokyoTower {
+  readonly group = new THREE.Group();
+  /** Chỗ đứng trước cửa chính FootTown (toạ độ tháp). */
+  readonly entrance: V3 = [0, 0, 26.5];
+  /** Số tam giác của phần thép và nhà. */
+  readonly triangles: number;
+  private u = { uLand: { value: 1 }, uVeil: { value: 0 }, uChime: { value: 0 } };
+  private cars: THREE.InstancedMesh | null = null;
+  private ring = 0;
+  private m = new THREE.Matrix4();
+
+  constructor(sky: Sky, readonly options: TowerOptions = {}) {
+    const { detail = 'near', haze = 2600, lite = false, veil = false, halo = 0.42 } = options, mat = steelMaterial(sky, this.u, haze), lamps = landmarkLamps();
+    this.veil = veil; this.u.uVeil.value = veil ? 1 : 0; this.u.uLand.value = veil ? 0 : 1;
+    const parts: Steel[] = [];
+    if (detail === 'far') { const s = new Steel(); farTower(s); parts.push(s); }
+    else {
+      // Ba khối theo độ cao để phần ngoài khung hình không tốn sức vẽ
+      const base = new Steel(lite), trunk = new Steel(lite), top = new Steel(lite);
+      footings(base); footTown(base); legs(trunk); arches(trunk); body(trunk); shaftAndStair(trunk); mainDeck(top); upperBody(top); topDeck(top); mast(top);
+      parts.push(base, trunk, top);
+      const car = new Steel(); liftCar(car); car.bake([], 1);
+      this.cars = new THREE.InstancedMesh(car.finish(mat).geometry, mat, 4);
+      this.cars.frustumCulled = false;
+      this.group.add(this.cars, azaleas(), boards(FOOT_BOARDS, sky, haze), spillMesh(this.u));
+    }
+    this.triangles = parts.reduce((n, p) => n + p.triangles, 0);
+    for (const p of parts) { p.bake(lamps, detail === 'far' ? 0.42 : 0.37); this.group.add(p.finish(mat)); }
+    this.group.add(haloMesh(this.u, sky, halo), lampPoints(dots(lamps), this.u, sky));
+    this.group.name = 'tokyo-tower';
+    this.update(0, 0);
+  }
+
+  /** true: Diamond Veil lấp lánh thay cho Landmark Light. Đổi êm trong khoảng hai giây. */
+  veil: boolean;
+  /** Vương miện trên mái hai đài sáng trắng tinh khi điểm giờ. */
+  chime(seconds = 14) { this.ring = seconds; }
+
+  /** Khối chặn của FootTown (chừa hốc cửa chính), cột mái hiên và bốn chân, khi tháp đặt tại (x, y, z). */
+  solids(x = 0, y = 0, z = 0): Collider[] {
+    const { w, d, h } = TOWER.footTown, W = w / 2, D = d / 2, door = 4.6;
+    const box = (x0: number, x1: number, z0: number, z1: number, t: number): Collider => ({ x0: x + x0, x1: x + x1, z0: z + z0, z1: z + z1, h: y + t });
+    return [
+      box(-W, -door, -D, D, h), box(door, W, -D, D, h), box(-door, door, -D, D - 3.4, h),
+      ...[-11.2, -6, 6, 11.2].map((c) => box(c - 0.15, c + 0.15, D + 4.45, D + 4.75, 2)),
+      ...[-44, 44].flatMap((a) => [-44, 44].map((b) => box(a - PAD - 0.9, a + PAD + 0.9, b - PAD - 0.9, b + PAD + 0.9, 8))),
+    ];
+  }
+
+  update(dt: number, t: number) {
+    const ease = (u: { value: number }, to: number, rate: number) => { u.value += clamp(to - u.value, -rate * dt, rate * dt); };
+    ease(this.u.uVeil, this.veil ? 1 : 0, 0.5); ease(this.u.uLand, this.veil ? 0 : 1, 0.5);
+    this.ring = Math.max(0, this.ring - dt); ease(this.u.uChime, this.ring > 0 ? 1 : 0, 0.8);
+    if (!this.cars) return;
+    // Ba thang trong giếng chính (99 m mất khoảng 50 giây) và một thang kính lên đài trên cùng
+    const ride = (phase: number, y0: number, y1: number, run: number) => { const p = ((t + phase) % (run * 2 + 24)) / (run * 2 + 24), a = run / (run * 2 + 24), k = p < a ? smooth(0, a, p) : p < 0.5 ? 1 : p < 0.5 + a ? 1 - smooth(0.5, 0.5 + a, p) : 0; return lerp(y0, y1, k); };
+    const spots: V3[] = [[-2.25, ride(18, 24.5, 118.4, 50), 0.6], [0, ride(66, 24.5, 118.4, 52), 0.6], [2.25, ride(97, 24.5, 118.4, 48), 0.6], [1.45, ride(9, 136.5, 218, 46), 0]];
+    spots.forEach((p, i) => this.cars!.setMatrixAt(i, this.m.makeTranslation(...p)));
+    this.cars.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// ——— Cờ cá chép ———
+/** Ảnh dữ liệu vẽ cá: R độ đậm của vải, G phần trắng, B phần mực đen. u dọc thân, v từ sống lưng xuống bụng. */
+function carpTexture() {
+  const cv = document.createElement('canvas'), W = cv.width = 512, H = cv.height = 256, c = cv.getContext('2d')!;
+  c.fillStyle = '#ff0000'; c.fillRect(0, 0, W, H);
+  // Vảy xếp lớp như ngói
+  for (let i = 15; i >= 0; i--) for (let j = -1; j < 7; j++) {
+    const x = 132 + i * 19.5, y = (j + (i % 2 ? 0.5 : 0)) * 34 + 10, q = 0.72 + 0.28 * (i / 15);
+    c.beginPath(); c.ellipse(x, y, 25, 18.5, 0, -Math.PI / 2, Math.PI / 2); c.fillStyle = `rgb(${Math.round(255 * q)},0,0)`; c.fill();
+    c.lineWidth = 5; c.strokeStyle = 'rgb(255,190,0)'; c.stroke(); c.lineWidth = 2; c.strokeStyle = 'rgb(150,0,60)'; c.beginPath(); c.ellipse(x, y, 21, 15, 0, -Math.PI / 2, Math.PI / 2); c.stroke();
+  }
+  // Bụng trắng
+  const g = c.createLinearGradient(0, 214, 0, 246); g.addColorStop(0, 'rgba(255,255,0,0)'); g.addColorStop(1, 'rgba(255,245,0,1)'); c.fillStyle = g; c.fillRect(110, 208, 320, 48);
+  // Đầu: mảng màu, mang cong, má trắng
+  c.fillStyle = '#ff0000'; c.beginPath(); c.moveTo(0, 0); c.lineTo(118, 0); c.quadraticCurveTo(158, 120, 112, 256); c.lineTo(0, 256); c.fill();
+  c.fillStyle = '#fff500'; c.beginPath(); c.moveTo(0, 206); c.quadraticCurveTo(60, 210, 118, 232); c.lineTo(112, 256); c.lineTo(0, 256); c.fill();
+  c.lineWidth = 11; c.strokeStyle = '#fff500'; c.beginPath(); c.moveTo(118, 0); c.quadraticCurveTo(158, 120, 112, 256); c.stroke();
+  c.lineWidth = 4; c.strokeStyle = '#0000ff'; c.beginPath(); c.moveTo(126, 0); c.quadraticCurveTo(167, 120, 120, 256); c.stroke();
+  c.fillStyle = '#fff500'; c.fillRect(0, 0, 9, H); c.fillStyle = '#0000ff'; c.fillRect(9, 0, 4, H);
+  // Mắt to tròn viền đen
+  const disc = (r: number, col: string, dx = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(66 + dx, 128, r, r * 1.42, 0, 0, 6.3); c.fill(); };
+  disc(37, '#0000ff'); disc(32, '#fff500'); disc(19, '#0000ff', -2); c.fillStyle = '#fff500'; c.beginPath(); c.ellipse(58, 116, 5, 7, 0, 0, 6.3); c.fill();
+  // Đuôi: nan vây
+  c.fillStyle = '#ff0000'; c.fillRect(430, 0, 82, H); c.lineWidth = 4; c.strokeStyle = '#fff500';
+  for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(436, 128 + (i - 4) * 12); c.lineTo(512, 128 + (i - 4) * 31); c.stroke(); }
+  c.fillStyle = '#fff500'; c.fillRect(424, 0, 7, H);
+  const t = new THREE.CanvasTexture(cv);
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Thân cá dạng ống: miệng tròn mở, thân phình, đuôi xoè hai thuỳ. Dài 1 m theo +X, miệng ở gốc. */
+function carpGeometry() {
+  const rings = [[0, 0.088], [0.07, 0.102], [0.2, 0.116], [0.38, 0.113], [0.58, 0.093], [0.74, 0.066], [0.85, 0.044]], SEG = 8;
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  rings.forEach(([x, r], i) => {
+    for (let k = 0; k < SEG; k++) {
+      const a = (k / SEG) * Math.PI * 2, y = Math.cos(a), z = Math.sin(a);
+      pos.push(x, y * r, z * r * lerp(1, 0.5, i / 6)); nor.push(0, y, z); uv.push(x, 1 - Math.abs(a > Math.PI ? a - Math.PI * 2 : a) / Math.PI);
+      if (i < rings.length - 1) { const p = i * SEG + k, q = i * SEG + ((k + 1) % SEG); idx.push(p, q, p + SEG, q, q + SEG, p + SEG); }
+    }
+  });
+  const tri = (list: [number, number, number][], uvs: [number, number][], n: V3) => { const b = pos.length / 3; list.forEach((p, i) => { pos.push(...p); nor.push(...n); uv.push(...uvs[i]); }); idx.push(b, b + 1, b + 2); };
+  for (const s of [1, -1]) {
+    const T = (v: number) => 0.5 + s * v * 0.5;
+    tri([[0.85, 0, 0], [0.85, 0.046 * s, 0], [0.91, 0, 0]], [[0.86, 0.5], [0.86, T(0.3)], [0.91, 0.5]], [0, 0, 1]);
+    tri([[0.85, 0.046 * s, 0], [1, 0.17 * s, 0], [0.91, 0, 0]], [[0.86, T(0.3)], [0.99, T(1)], [0.91, 0.5]], [0, 0, 1]);
+    // Vây ngực
+    tri([[0.27, -0.075, 0.07 * s], [0.42, -0.17, 0.15 * s], [0.35, -0.08, 0.075 * s]], [[0.88, 0.5], [0.99, 0.2], [0.9, 0.7]], [0, 0.5, s * 0.85]);
+  }
+  tri([[0.3, 0.105, 0], [0.55, 0.17, 0], [0.56, 0.09, 0]], [[0.88, 0.5], [0.98, 0.9], [0.9, 0.3]], [0, 0, 1]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  return g;
+}
+/** Bơi trong gió: gió nhẹ thì rủ xuống, gió mạnh thì căng ngang, sóng chạy dần về đuôi. */
+const SWIM = `attribute vec3 aFish; uniform float uTime, uWind;
+  vec3 swimPath(float s, vec3 o){ float t=uTime, g=clamp(.62+.27*sin(t*.55+o.x*.12+o.z*.07)+.2*sin(t*1.3+aFish.y*3.),0.,1.)*uWind, a=mix(1.12,.1,g), L=aFish.x;
+    return vec3(cos(a)*s, -sin(a)*s-.1*s*s*(1.-g)+.05*s*sin(4.4*s-t*(3.4+g*2.6)+aFish.y*2.), .11*s*(.4+s)*sin(5.6*s-t*(3.+g*3.2)+aFish.y))*L; }
+  void swim(inout vec3 p, inout vec3 n){ vec3 o=instanceMatrix[3].xyz; float s=p.x; vec3 c=swimPath(s,o), T=normalize(swimPath(s+.04,o)-swimPath(s-.04,o)), S=normalize(cross(T,vec3(0.,1.,.001))), U=cross(S,T);
+    float puff=aFish.x*aFish.z; p=c+(U*p.y+S*p.z)*puff; n=normalize(U*n.y+S*n.z+T*n.x); }`;
+
+export interface KoinoboriOptions {
+  /** Các dây căng [đầu, cuối]; mặc định 9 dây từ mặt tiền FootTown ra giàn cột trước quảng trường. */
+  cables?: [V3, V3][];
+  /** Số cá trên mỗi dây, mặc định 37 (9 × 37 = 333 con). */
+  each?: number;
+  /** Hướng đuôi bay, radian quanh trục đứng: 0 là +X. */
+  wind?: number;
+  /** Độ võng của dây, mét. */
+  sag?: number;
+  /** Dựng giàn cột ở đầu dây phía quảng trường. */
+  gantry?: boolean;
+  /** Chiều dài cá [ngắn nhất, dài nhất], mét. */
+  length?: [number, number];
+}
+const CARP_COLORS = ['#2b2b33', '#dd2f22', '#1f66b8', '#2f9a58', '#f58a1c', '#e2508f', '#dd2f22', '#1f66b8', '#7a4fb0'];
+
+/** Vòm cờ cá chép: 333 con cùng một con cá thu đao sáu mét, bơi trong gió. Hai lệnh vẽ. */
+export class Koinobori {
+  readonly group = new THREE.Group();
+  readonly count: number;
+  /** Chân cột, để đăng ký va chạm bằng addPost. */
+  readonly posts: { x: number; z: number; r: number }[] = [];
+  private wind = { value: 1 };
+
+  constructor(sky: Sky, o: KoinoboriOptions = {}) {
+    const { each = 37, wind = 0.22, sag = 2.4, gantry = true, length = [1.35, 2.15] } = o, SPAN = 15.2, Z0 = 23.6, Z1 = 62, HY = 9.2;
+    const cables = o.cables ?? Array.from({ length: 9 }, (_, i): [V3, V3] => { const x = lerp(-SPAN, SPAN, i / 8); return [[x * 0.94, Math.abs(x) < 7.8 ? 15.2 : 13.4, Math.abs(x) < 7.8 ? Z0 + 0.8 : Z0], [x, HY, Z1]]; });
+    const at = (c: [V3, V3], t: number): V3 => { const p = mid(c[0], c[1], t); p[1] -= sag * 4 * t * (1 - t); return p; };
+    const s = new Steel(), r = rng(33), fish: { p: V3; len: number; c: string; puff: number }[] = [];
+    for (const [i, c] of cables.entries()) {
+      for (let k = 0; k < 14; k++) s.beam(at(c, k / 14), at(c, (k + 1) / 14), 0.022, { c: '#77736f' });
+      for (let k = 0; k < each; k++) {
+        const t = lerp(0.07, 0.985, (k + 0.5) / each) + (r() - 0.5) * 0.004, p = at(c, t), last = i === 4 && k === each - 2;
+        fish.push({ p: [p[0], p[1] - 0.05, p[2]], len: lerp(length[0], length[1], Math.pow(r(), 1.4)), c: CARP_COLORS[(k * 2 + i * 5 + Math.floor(r() * 2)) % CARP_COLORS.length], puff: 1 });
+        // Cá thu đao từ Ofunato: dài sáu mét, thân thon
+        if (last) fish.push({ p: [p[0], p[1] - 0.05, p[2] + 0.5], len: 6, c: '#35566e', puff: 0.55 });
+      }
+    }
+    if (gantry && !o.cables) {
+      const X = SPAN + 1.4;
+      for (const e of [-1, 1]) {
+        s.tube([e * X, 0, Z1], [e * X, HY + 1, Z1], 0.17, 0.12, 10, '#efe9dc'); s.tube([e * X, 0, Z1], [e * X, 0.5, Z1], 0.34, 0.3, 10, '#8d7f69'); s.tube([e * X, HY + 1, Z1], [e * X, HY + 1.35, Z1], 0.26, 0.02, 10, '#e4b33e');
+        s.beam([e * X, HY - 0.2, Z1], [e * X, 0.1, Z1 + 3.2], 0.05, { c: '#4a4a4c' }); this.posts.push({ x: e * X, z: Z1, r: 0.35 }, { x: e * X, z: Z1 + 3.2, r: 0.15 });
+      }
+      s.beam([-X, HY + 0.06, Z1], [X, HY + 0.06, Z1], 0.16, { c: '#efe9dc' }); s.beam([-X, HY + 0.75, Z1], [X, HY + 0.75, Z1], 0.1, { c: '#efe9dc' });
+      for (let i = 0; i < 16; i++) { const a = lerp(-X, X, i / 16), b = lerp(-X, X, (i + 1) / 16); s.beam([a, HY + (i % 2 ? 0.75 : 0.06), Z1], [b, HY + (i % 2 ? 0.06 : 0.75), Z1], 0.06, { c: '#efe9dc', lod: 0.1 }); }
+    }
+    this.count = fish.length;
+    const lamps: Lamp[] = [];
+    for (let x = -12; x <= 12; x += 8) for (let z = 30; z < 62; z += 10) lamps.push({ p: [x, 1, z], power: 26 });
+    s.bake(lamps, 0.6);
+    this.group.add(s.finish(steelMaterial(sky, { uLand: { value: 1 }, uVeil: { value: 0 } }, 4000)));
+
+    const g = carpGeometry(), map = carpTexture(), u: Uniforms = { uTime: shared.time, uWind: this.wind, uGlow: shared.glow, uDir: sky.colors.dir, uSun: { value: sky.colors.sun } };
+    const mat = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
+    mat.onBeforeCompile = (k) => {
+      Object.assign(k.uniforms, u);
+      k.vertexShader = k.vertexShader.replace('#include <common>', `#include <common>\n${SWIM}\nvarying vec3 vN;`)
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, sp = position; swim(sp, objectNormal); vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);')
+        .replace('#include <begin_vertex>', 'vec3 transformed = sp;');
+      k.fragmentShader = k.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlow; uniform vec3 uDir, uSun; varying vec3 vN;')
+        .replace('#include <map_fragment>', 'vec3 k = texture2D(map, vMapUv).rgb;')
+        .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(mix(vColor.rgb * (.45 + .55 * k.r), vec3(.93, .9, .84), k.g), vec3(.02, .018, .03), k.b); if (!gl_FrontFacing) diffuseColor.rgb = mix(vColor.rgb, vec3(.86, .78, .7), .3) * .72;')
+        // Vải mỏng: nắng xuyên từ phía sau, đêm được đèn dưới đất hắt lên
+        .replace('#include <emissivemap_fragment>', 'float back = max(0., -dot(normalize(vN) * (gl_FrontFacing ? 1. : -1.), normalize(uDir))); totalEmissiveRadiance += diffuseColor.rgb * (uSun * (back * .75 + .16) * (1. - uGlow * .75) + vec3(1., .74, .46) * uGlow * .85);');
+    };
+    const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+    depth.onBeforeCompile = (k) => { Object.assign(k.uniforms, u); k.vertexShader = k.vertexShader.replace('#include <common>', `#include <common>\n${SWIM}`).replace('#include <begin_vertex>', 'vec3 transformed = position, sn = vec3(0., 1., 0.); swim(transformed, sn);'); };
+    const mesh = new THREE.InstancedMesh(g, mat, fish.length), m = new THREE.Matrix4(), aFish = new Float32Array(fish.length * 3);
+    fish.forEach((f, i) => { m.makeRotationY(wind + (r() - 0.5) * 0.3).setPosition(...f.p); mesh.setMatrixAt(i, m); mesh.setColorAt(i, new THREE.Color(f.c)); aFish.set([f.len, r() * 6.28, f.puff], i * 3); });
+    g.setAttribute('aFish', new THREE.InstancedBufferAttribute(aFish, 3));
+    mesh.customDepthMaterial = depth;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.computeBoundingSphere(); mesh.boundingSphere!.radius += 6;
+    this.group.add(mesh);
+    this.group.name = 'koinobori';
+  }
+  /** Sức gió 0..1: 0 cá rủ xuống, 1 bay căng. */
+  breeze(k: number) { this.wind.value = clamp(k, 0, 1); }
+}
+
+// ——— Nội thất đài chính ———
+export interface DeckOptions {
+  /** Vị trí tháp trong vùng. */
+  x?: number; y?: number; z?: number;
+  /** Tầng của người chơi (Region.level) dành cho đài. */
+  level?: number;
+  /** Chữ hướng cho các mặt +Z, +X, -Z, -X. */
+  labels?: [string, string, string, string];
+}
+export interface DeckInterior {
+  /** Đặt sẵn đúng vị trí và độ cao thật. Nên ẩn (visible = false) khi người chơi ở dưới đất. */
+  group: THREE.Group;
+  colliders: Collider[];
+  /** Độ cao mặt sàn trong thế giới, dùng cho Region.ground(). */
+  floor: number;
+  /** Nửa cạnh vùng đi được. */
+  reach: number;
+  spawn: { x: number; z: number; yaw: number; level: number };
+  /** Các chỗ đáng dừng lại (toạ độ thế giới). */
+  spots: { lift: [number, number]; shrine: [number, number]; binoculars: [number, number][]; floorWindows: [number, number][] };
+}
+/** Ô sàn 0.7 m; cửa sổ sàn là các ô trống 3 × 2. */
+const TILE = 0.7, CORE = { x: 5, z: 4.4 }, CEIL = 3.55, HOLES: [number, number][] = [[-5.6, 9.1], [5.6, 9.1], [-5.6, -9.1], [5.6, -9.1]];
+
+/** Phòng đài chính 28 × 28 m quanh lõi thang máy: cửa kính lớn, bệ nghiêng, tay vịn, ống nhòm, cửa sổ sàn. Ba lệnh vẽ. */
+export function mainDeckInterior(sky: Sky, o: DeckOptions = {}): DeckInterior {
+  const { x: ox = 0, y: oy = 0, z: oz = 0, level = 1, labels = ['南', '東', '北', '西'] } = o, s = new Steel(), glass = new Steel(), group = new THREE.Group(), r = rng(21);
+  const { sill, head, deckHalf } = TOWER, W = deckHalf - 0.34, CUT = 1.3, IN = 12.95, holeX = TILE * 1.5, holeZ = TILE;
+  const hole = (x: number, z: number) => HOLES.some(([a, b]) => Math.abs(x - a) < holeX && Math.abs(z - b) < holeZ);
+  // Sàn: gỗ sẫm sát kính, thảm chàm ở giữa, viền cam
+  const N = 20;
+  for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
+    const x = (i + 0.5) * TILE, z = (j + 0.5) * TILE, q = Math.max(Math.abs(x), Math.abs(z));
+    if (hole(x, z) || (Math.abs(x) < CORE.x - 0.7 && Math.abs(z) < CORE.z - 0.7)) continue;
+    const alongX = Math.abs(z) > Math.abs(x), k = alongX ? Math.floor(i / 3) + j : Math.floor(j / 3) + i;
+    const c = q > 11.2 ? ['#7d5c44', '#745440', '#86644a'][((k % 3) + 3) % 3] : q > 6.3 ? ((i + j) % 2 ? '#4d5674' : '#525c7c') : ['#a88762', '#9f7f5c'][(i + j) & 1];
+    const [x0, x1, z0, z1] = [i * TILE, (i + 1) * TILE, j * TILE, (j + 1) * TILE]; // toạ độ chung giữa hai ô để không hở khe
+    s.quad([x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1], UP, c);
+  }
+  for (const [q, w] of [[11.2, 0.09], [6.3, 0.06]]) for (const f of FACES) s.quad(f.p(-q, 0.012, q - w), f.p(q, 0.012, q - w), f.p(q, 0.012, q + w), f.p(-q, 0.012, q + w), UP, '#e0692f');
+  // Cửa sổ sàn: khung đen, viền đèn, kính nhìn thẳng xuống
+  for (const [a, b] of HOLES) {
+    for (const e of [-1, 1]) {
+      s.box(DARK, holeX * 2 + 0.24, 0.05, 0.12, a, 0, b + e * (holeZ + 0.02)); s.box(DARK, 0.12, 0.05, holeZ * 2, a + e * (holeX + 0.02), 0, b);
+      s.box('#8d8478', holeX * 2, 0.4, 0.08, a, -0.45, b + e * (holeZ + 0.02)); s.box('#8d8478', 0.08, 0.4, holeZ * 2, a + e * (holeX + 0.02), -0.45, b);
+      s.box('#fff3d6', holeX * 2, 0.03, 0.035, a, -0.05, b + e * (holeZ - 0.03), LAMP); s.box('#fff3d6', 0.035, 0.03, holeZ * 2, a + e * (holeX - 0.03), -0.05, b, LAMP);
+    }
+    s.box(DARK, 0.05, 0.06, holeZ * 2, a, -0.06, b);
+    glass.quad([a - holeX, -0.02, b - holeZ], [a + holeX, -0.02, b - holeZ], [a + holeX, -0.02, b + holeZ], [a - holeX, -0.02, b + holeZ], UP, '#bfd6dc');
+  }
+  // Tường kính: bệ chân, mặt bệ nghiêng, đố, trần hắt
+  s.belt(0, IN + 0.12, 0.08, IN + 0.12, 1, '#2f2b2d', { inward: true }); s.belt(0.08, IN, 0.44, IN, 1, '#e9e2d3', { inward: true }); s.belt(0.08, IN + 0.12, 0.08, IN, [1, 1], '#cfc7b6', { inward: true });
+  s.belt(0.44, IN, sill, W, [1, CUT], '#f4eee0', { inward: true });
+  s.belt(head, W, head, W - 0.3, [CUT, CUT], '#d8d0c0', { inward: true }); s.belt(head, W - 0.3, CEIL, W - 0.3, CUT, '#efe8da', { inward: true });
+  glass.belt(sill, W - 0.04, head, W - 0.04, CUT, '#ffffff', { inward: true });
+  const E = deckHalf - 0.32 - CUT;
+  for (const f of FACES) {
+    for (let i = 0; i <= PANES; i++) {
+      const u = lerp(-E, E, i / PANES), edge = i % PANES === 0;
+      s.beam(f.p(u, sill - 0.02, W - 0.06), f.p(u, head + 0.02, W - 0.06), edge ? 0.3 : 0.11, { up: f.n, d: edge ? 0.26 : 0.2, c: '#453d3a' });
+      // Tay vịn trước bệ
+      s.beam(f.p(u * 0.985, 0, IN - 0.26), f.p(u * 0.985, 0.92, IN - 0.26), 0.045, { c: '#b9b2a6' });
+    }
+    s.beam(f.p(-E, sill + 0.03, W - 0.06), f.p(E, sill + 0.03, W - 0.06), 0.09, { up: f.n, d: 0.16, c: '#453d3a' }); s.beam(f.p(-E, head - 0.03, W - 0.06), f.p(E, head - 0.03, W - 0.06), 0.09, { up: f.n, d: 0.16, c: '#453d3a' });
+    s.tube(f.p(-E, 0.94, IN - 0.26), f.p(E, 0.94, IN - 0.26), 0.035, 0.035, 8, '#c98d4e');
+  }
+  // Trần tối để mắt hướng ra ngoài; các dải đèn dịu
+  s.slab(CEIL, W - 0.3, CUT, '#4a4854', false);
+  for (const f of FACES) for (let i = -5; i <= 5; i++) { const u = i * 2.3; if (Math.abs(u) < 12) s.beam(f.p(u, CEIL - 0.09, Math.max(CORE.x + 0.3, Math.abs(u))), f.p(u, CEIL - 0.09, W - 0.35), 0.12, { d: 0.18, c: '#5b5865', kind: CEILING }); }
+  for (const q of [7.2, 11.6]) for (const f of FACES) s.quad(f.p(-q, CEIL - 0.2, q - 0.045), f.p(q, CEIL - 0.2, q - 0.045), f.p(q, CEIL - 0.2, q + 0.045), f.p(-q, CEIL - 0.2, q + 0.045), [0, -1, 0], '#ffd9a0', LAMP);
+  // Bốn cột thép cam của tháp xuyên qua phòng
+  const COL = 9.7;
+  for (const x of [-COL, COL]) for (const z of [-COL, COL]) {
+    s.box('#c93f26', 0.72, CEIL, 0.72, x, 0, z); s.box('#3a3638', 1.24, 0.14, 1.24, x, 0, z); s.box('#3a3638', 1.3, 0.16, 1.3, x, CEIL - 0.16, z);
+    for (const i of [-0.46, 0.46]) for (const j of [-0.46, 0.46]) s.beam([x + i, 0.1, z + j], [x + i, CEIL, z + j], 0.17, { c: ORANGE });
+    for (const f of FACES) for (let k = 0; k < 4; k++) { const h = 0.14 + k * 0.86, a = add(f.p(-0.42, h, 0.5), [x, 0, z]), b = add(f.p(0.42, h + 0.86, 0.5), [x, 0, z]), c = add(f.p(0.42, h, 0.5), [x, 0, z]), d = add(f.p(-0.42, h + 0.86, 0.5), [x, 0, z]); s.beam(a, b, 0.09, { up: f.n, d: 0.05, c: ORANGE }); s.beam(c, d, 0.09, { up: f.n, d: 0.04, c: ORANGE }); s.beam(d, b, 0.12, { up: f.n, d: 0.06, c: ORANGE }); s.rivet(add(mid(a, b), f.n, 0.03), f.n, 0.045, '#b83821'); }
+  }
+  // Lõi thang máy ốp nan gỗ
+  for (const f of FACES) {
+    const v = f.n[0] ? CORE.x : CORE.z, e = f.n[0] ? CORE.z : CORE.x, n = Math.round(e / 0.16);
+    s.quad(f.p(-e, 0, v), f.p(e, 0, v), f.p(e, CEIL, v), f.p(-e, CEIL, v), f.n, '#5c4030'); s.box('#352c2a', f.n[0] ? 0.1 : e * 2 + 0.1, 0.14, f.n[0] ? e * 2 + 0.1 : 0.1, ...f.p(0, 0, v + 0.03));
+    for (let i = 0; i < n; i++) { const u = lerp(-e, e, (i + 0.5) / n); if (f === FACES[0] && Math.abs(Math.abs(u) - 2) < 1.25) continue; if (f === FACES[2] && Math.abs(u) < 1.5) continue; s.beam(f.p(u, 0.14, v + 0.045), f.p(u, CEIL, v + 0.045), 0.17, { up: f.n, d: 0.09, c: ['#b98a5e', '#ad7f55', '#c39569'][Math.floor(r() * 3)] }); }
+    s.quad(f.p(-e, CEIL - 0.06, v + 0.12), f.p(e, CEIL - 0.06, v + 0.12), f.p(e, CEIL - 0.06, v + 0.24), f.p(-e, CEIL - 0.06, v + 0.24), [0, -1, 0], '#ffcf92', LAMP);
+  }
+  for (const x of [-2, 2]) {
+    s.box('#e0492a', 2.4, 2.75, 0.18, x, 0, CORE.z + 0.03); for (const e of [-0.5, 0.5]) s.box('#b4bcc0', 0.97, 2.36, 0.08, x + e, 0.03, CORE.z + 0.12);
+    s.box('#e0492a', 1.96, 0.02, 0.05, x, 2.39, CORE.z + 0.15); s.box('#2b2b33', 0.24, 0.46, 0.06, x + (x < 0 ? 1.45 : -1.45), 1.05, CORE.z + 0.1); s.box('#ffb45a', 0.07, 0.07, 0.03, x + (x < 0 ? 1.45 : -1.45), 1.28, CORE.z + 0.14, LAMP);
+  }
+  // Điện thờ nhỏ Tower Daijingū ở mặt sau lõi: có thật, là điện thờ cao nhất nội thành
+  s.at(0, 0, -CORE.z - 0.1, Math.PI, () => {
+    s.box('#efe6d2', 2.9, 2.7, 0.08, 0, 0, 0); s.box('#8a5f42', 2.3, 0.82, 0.62, 0, 0, 0.34); s.box('#a87850', 2.42, 0.07, 0.74, 0, 0.82, 0.36);
+    s.box('#c79a68', 1.25, 0.85, 0.42, 0, 0.95, 0.3); s.box('#f3ead8', 0.5, 0.55, 0.03, 0, 1.05, 0.52); s.box('#c43f2b', 0.05, 0.85, 0.05, -0.34, 0.95, 0.53); s.box('#c43f2b', 0.05, 0.85, 0.05, 0.34, 0.95, 0.53);
+    const y = 1.82, q = (x: number, h: number, z: number): V3 => [x, h, z];
+    s.quad(q(-0.95, y - 0.06, 0.78), q(0.95, y - 0.06, 0.78), q(0.8, y + 0.42, 0.3), q(-0.8, y + 0.42, 0.3), [0, 1, 1], '#3f7566'); s.quad(q(-0.95, y - 0.12, 0.76), q(0.95, y - 0.12, 0.76), q(0.95, y - 0.12, 0.1), q(-0.95, y - 0.12, 0.1), [0, -1, 0], '#8a5f42'); s.quad(q(-0.95, y - 0.13, 0.78), q(0.95, y - 0.13, 0.78), q(0.95, y - 0.05, 0.785), q(-0.95, y - 0.05, 0.785), [0, 0, 1], '#d9b25a');
+    for (const e of [-1, 1]) s.quad(q(e * 0.95, y - 0.06, 0.78), q(e * 0.8, y + 0.42, 0.3), q(e * 0.8, y + 0.42, 0.1), q(e * 0.95, y - 0.1, 0.1), [e, 0.4, 0], '#34645a');
+    for (let i = 0; i < 9; i++) { const u = (i - 4) * 0.27, d = 0.09 * Math.cos((i / 8 - 0.5) * Math.PI); s.tube([u, 2.52 - d, 0.16], [u + 0.27 * (i < 8 ? 1 : 0.2), 2.52 - 0.09 * Math.cos(((i + 1) / 8 - 0.5) * Math.PI), 0.16], 0.055, 0.055, 6, '#d8bf85', false); if (i % 2) s.quad([u - 0.06, 2.2, 0.2], [u + 0.08, 2.17, 0.2], [u + 0.05, 2.46, 0.2], [u - 0.05, 2.46, 0.2], [0, 0, 1], '#fbf8f0'); }
+    for (const e of [-1, 1]) { s.box('#ffdca0', 0.2, 0.34, 0.2, e * 0.92, 0.89, 0.42, LAMP); s.box('#5a4132', 0.24, 0.04, 0.24, e * 0.92, 1.23, 0.42); }
+  });
+  // Ghế dài, ống nhòm
+  const bench = (x: number, z: number, w: number, d: number) => { s.box('#a9794e', w, 0.08, d, x, 0.38, z); s.box('#8d6340', w - 0.1, 0.05, d - 0.1, x, 0.33, z); const lx = w > d ? w / 2 - 0.3 : 0, lz = w > d ? 0 : d / 2 - 0.3; for (const e of [-1, 1]) s.box('#3a3638', w > d ? 0.08 : d * 0 + w - 0.12, 0.34, w > d ? d - 0.12 : 0.08, x + e * lx, 0, z + e * lz); };
+  const benches: [number, number, number, number][] = [[-CORE.x - 0.75, 0, 0.55, 5.6], [CORE.x + 0.75, 0, 0.55, 5.6], [0, COL - 0.2, 4.4, 0.55], [0, -COL + 0.2, 4.4, 0.55], [COL - 0.2, 0, 0.55, 4.4], [-COL + 0.2, 0, 0.55, 4.4]];
+  for (const b of benches) bench(...b);
+  const scopes: V3[] = [];
+  for (const f of FACES) for (const u of [-7.6, 0, 7.6]) {
+    const p = f.p(u, 0, IN - 0.85), yaw = Math.atan2(f.n[0], f.n[2]);
+    scopes.push(p);
+    s.at(p[0], 0, p[2], yaw + (u ? -Math.sign(u) * 0.22 : 0.1), () => {
+      s.tube([0, 0, 0], [0, 0.1, 0], 0.24, 0.21, 12, '#3a3638'); s.tube([0, 0.1, 0], [0, 0.92, 0], 0.075, 0.06, 10, '#8fa3ad'); s.box('#e0492a', 0.2, 0.26, 0.17, 0, 0.62, -0.06); s.box('#d9dde0', 0.1, 0.02, 0.02, 0, 0.78, -0.15);
+      s.tube([0, 0.92, 0], [0, 1.0, 0], 0.11, 0.09, 10, '#6f828c'); s.box('#a9bcc6', 0.36, 0.2, 0.34, 0, 1.0, 0.02);
+      for (const e of [-0.09, 0.09]) { s.tube([e, 1.11, 0.16], [e, 1.13, 0.5], 0.078, 0.092, 12, '#a9bcc6'); s.tube([e, 1.13, 0.5], [e, 1.131, 0.52], 0.098, 0.098, 12, '#2d3338'); s.tube([e, 1.105, -0.14], [e, 1.1, -0.28], 0.05, 0.058, 10, '#2d3338'); }
+      s.beam([-0.18, 1.06, -0.08], [-0.34, 1.02, -0.2], 0.035, { c: '#2d3338' }); s.beam([0.18, 1.06, -0.08], [0.34, 1.02, -0.2], 0.035, { c: '#2d3338' });
+    });
+  }
+  // Biển hướng treo dưới trần, bảng tên cảnh trên bệ
+  const names: [string, string][] = [['お台場・羽田', 'Odaiba  Haneda'], ['増上寺・東京湾', 'Zōjō-ji  Tokyo Bay'], ['東京駅・皇居', 'Tokyo Station'], ['富士山・六本木', 'Mt. Fuji  Roppongi']], signs: Board[] = [];
+  FACES.forEach((f, k) => {
+    const yaw = Math.atan2(-f.n[0], -f.n[2]), at = (u: number, h: number, v: number) => { const p = f.p(u, h, v); return { x: p[0], y: p[1], z: p[2] }; };
+    signs.push({ text: labels[k], bg: '#f6efe0', fg: '#d4432a', w: 128, h: 128, font: 'body', size: 0.8, ...at(0, 3.16, 10.6), bw: 0.52, bh: 0.52, ry: yaw });
+    for (const u of [-3.9, 3.9]) { signs.push({ text: names[k][0], bg: '#2c3a55', fg: '#fff6e6', w: 420, h: 72, font: 'body', size: 0.7, ...at(u, 0.56, IN + 0.36), bw: 1.7, bh: 0.29, ry: yaw, rx: -1.29 }); signs.push({ text: names[k][1], bg: '#2c3a55', fg: '#f0c98e', w: 420, h: 48, font: 'body', size: 0.66, ...at(u, 0.505, IN + 0.18), bw: 1.7, bh: 0.19, ry: yaw, rx: -1.29 }); }
+    s.box('#3a3638', f.n[0] ? 0.04 : 0.58, 0.66, f.n[0] ? 0.58 : 0.04, ...f.p(0, 2.87, 10.64));
+  });
+  for (const x of [-2, 2]) signs.push({ text: x < 0 ? '下り ▼ 1F' : '上り ▲ 250m', bg: '#23202a', fg: '#ffb45a', w: 360, h: 64, font: 'body', size: 0.7, x, y: 2.58, z: CORE.z + 0.14, bw: 1.7, bh: 0.28 });
+  signs.push({ text: 'メインデッキ 150m', bg: '#e0492a', fg: '#ffffff', w: 512, h: 72, font: 'body', size: 0.7, x: 0, y: 3.1, z: CORE.z + 0.2, bw: 3.2, bh: 0.45 }, { text: 'タワー大神宮', bg: '#ecd6a8', fg: '#4a2a1e', w: 360, h: 64, font: 'body', size: 0.78, x: 0, y: 2.92, z: -CORE.z - 0.2, bw: 2, bh: 0.35, ry: Math.PI });
+  group.add(s.finish(roomMaterial(sky)), glass.finish(paneMaterial(sky)), boards(signs, sky, 1e5, 0.42));
+  group.children.forEach((c, i) => { c.castShadow = c.receiveShadow = false; c.renderOrder = i === 1 ? 6 : 0; });
+  group.position.set(ox, oy + TOWER.deck, oz);
+  group.name = 'main-deck';
+
+  const floor = oy + TOWER.deck, reach = IN - 0.3 - 0.38, big = 30;
+  const box = (x: number, z: number, w: number, d: number, h: number): Collider => ({ x0: ox + x - w / 2, x1: ox + x + w / 2, z0: oz + z - d / 2, z1: oz + z + d / 2, h: floor + h, level });
+  const colliders = [
+    ...FACES.map((f) => { const [x, , z] = f.p(0, 0, IN - 0.3 + big / 2); return box(x, z, f.n[0] ? big : 60, f.n[0] ? 60 : big, 6); }),
+    box(0, 0, CORE.x * 2 + 0.3, CORE.z * 2 + 0.3, 6), box(0, -CORE.z - 0.45, 2.5, 0.9, 1.4),
+    ...[-COL, COL].flatMap((x) => [-COL, COL].map((z) => box(x, z, 1.1, 1.1, 6))), ...benches.map((b) => box(b[0], b[1], b[2], b[3], 0.5)), ...scopes.map((p) => { // ống nhòm: chặn liền tới tường để người chơi không kẹt phía sau
+      const k = 1 + 0.65 / (IN - 0.85), sideX = Math.abs(p[0]) > Math.abs(p[2]);
+      return box(sideX ? p[0] * k : p[0], sideX ? p[2] : p[2] * k, sideX ? 1.72 : 0.42, sideX ? 0.42 : 1.72, 1.3);
+    }),
+  ];
+  const place = (x: number, z: number): [number, number] => [ox + x, oz + z];
+  return { group, colliders, floor, reach, spawn: { x: ox, z: oz + 6.6, yaw: Math.PI, level }, spots: { lift: place(0, CORE.z + 1.2), shrine: place(0, -CORE.z - 1.7), binoculars: scopes.map((p) => place(p[0], p[2])), floorWindows: HOLES.map(([x, z]) => place(x, z)) } };
+}
+
+/** Ánh sáng trong phòng tính thẳng trong shader: trời hắt qua kính, vệt nắng theo ô cửa trên sàn, đèn trần dịu ban đêm. */
+function roomMaterial(sky: Sky) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...sky.uniforms(), uGlow: shared.glow },
+    vertexShader: `attribute vec3 color; attribute vec4 aMisc,aOff; varying vec3 vP,vN,vC; varying float vK; void main(){ vP=position+aOff.xyz*step(0.,aOff.w)*${OFF.toFixed(1)}; vN=normal; vC=color; vK=aMisc.x; gl_Position=projectionMatrix*modelViewMatrix*vec4(vP,1.);
+      if(vK>3.5 && cameraPosition.y>modelMatrix[3].y+3.2) gl_Position=vec4(2.,2.,2.,1.); }`, // dầm trần biến mất khi camera nhìn từ trên cao xuống
+    fragmentShader: `varying vec3 vP,vN,vC; varying float vK; uniform vec3 uTop,uMid,uLow,uSun,uDir; uniform float uGlow,uNight;
+      const float H=${(TOWER.deckHalf - 0.34).toFixed(2)};
+      float sunlit(vec3 p){ vec3 L=normalize(uDir); if(L.y<.03) return 0.; vec2 d=abs(L.xz)+1e-4, t=(H-sign(L.xz)*p.xz)/d; float k=min(t.x,t.y); vec3 q=p+L*k; float e=.015+.012*k, u=t.x<t.y?q.z:q.x;
+        float w=${(((TOWER.deckHalf - 0.32 - 1.3) * 2) / PANES).toFixed(3)}, m=abs(fract(u/w)-.5)*w;
+        return smoothstep(${TOWER.sill.toFixed(2)}-e,${TOWER.sill.toFixed(2)}+e,q.y)*(1.-smoothstep(${TOWER.head.toFixed(2)}-e,${TOWER.head.toFixed(2)}+e,q.y))*smoothstep(.055-e*.4,.055+e,m); }
+      void main(){
+        if(vK>2.5&&vK<3.5){ gl_FragColor=vec4(vC*mix(.62,1.45,uGlow),1.); }
+        else {
+          vec3 N=normalize(vN); vec2 a=abs(vP.xz); float r=max(a.x,a.y), win=exp(-(H-r)*.2);
+          vec3 out1=normalize(vec3(vP.x*pow(a.x/H,3.)+1e-3,.12,vP.z*pow(a.y/H,3.)));
+          float face=.5+.5*dot(N,out1), up=.5+.5*N.y;
+          vec3 air=mix(mix(uLow,uMid,.4),vec3(dot(uLow,vec3(.33))),.35);
+          vec3 c=vC*air*(.2+win*(.34+.62*face))*(.72+.34*up);
+          c+=vC*uSun*max(0.,dot(N,normalize(uDir)))*sunlit(vP)*mix(1.25,.35,uNight);
+          c+=vC*uSun*win*.1*(1.-uNight)*(1.-N.y*.5);                                                   // nắng dội từ sàn
+          float along=min(a.x,a.y), pool=exp(-pow((r-8.6)/2.5,2.))*(.62+.38*cos(along*1.366));
+          vec3 lamp=vec3(1.,.63,.32)*(pool*(N.y>.5?.3:.16)+.24*exp(-max(0.,r-4.5)*.75)*smoothstep(-.4,3.4,vP.y)+.035);
+          c+=vC*lamp*(.12+uGlow*.95);
+          c*=mix(.72,1.,smoothstep(0.,.35,vP.y+step(.9,N.y)));                                         // tối nhẹ sát chân tường
+          gl_FragColor=vec4(c,1.);
+        }
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+/** Kính gần như vô hình: chỉ ánh lên ở góc xiên; kính sàn có sắc xanh rất nhẹ. */
+function paneMaterial(sky: Sky) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...sky.uniforms(), uGlow: shared.glow },
+    vertexShader: 'varying vec3 vP,vN,vW; void main(){ vP=position; vN=normal; vW=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }',
+    fragmentShader: `varying vec3 vP,vN,vW; uniform vec3 uLow,uMid; uniform float uGlow; void main(){ vec3 v=normalize(vW-cameraPosition); float f=pow(1.-abs(dot(v,vN)),4.), flr=step(.5,abs(vN.y));
+      float streak=smoothstep(.985,1.,sin((vP.x+vP.z)*.9+vP.y*.55))*.03;
+      vec3 c=mix(mix(uMid,vec3(1.),.35),vec3(1.,.72,.42),uGlow*.6); gl_FragColor=vec4(mix(c,vec3(.6,.78,.84),flr*.6),f*.22+streak*(1.-flr)*(1.-uGlow)+flr*.07);
+      #include <colorspace_fragment>
+      }`,
+  });
+}

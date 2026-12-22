@@ -8,6 +8,8 @@ type Foliage = { sway?: number; fade?: boolean };
 
 /** Lá/hoa đung đưa theo gió, và tan dần khi che trước ống kính. */
 export function windy<T extends THREE.MeshLambertMaterial>(mat: T, { sway = 1, fade = false }: Foliage = {}): T {
+  // sway/fade nằm trong mã shader, nên mỗi tổ hợp phải là một chương trình riêng
+  mat.customProgramCacheKey = () => `windy:${sway}:${fade}`;
   mat.onBeforeCompile = (s) => {
     s.uniforms.uTime = shared.time;
     s.vertexShader = s.vertexShader
@@ -429,10 +431,10 @@ export class Petals {
           float s=uTime*(1.2+aSeed.w*2.)+aSeed.x*30.;
           vec3 p=position; float a=s,b=s*.7;
           p.yz=mat2(cos(a),-sin(a),sin(a),cos(a))*p.yz; p.xy=mat2(cos(b),-sin(b),sin(b),cos(b))*p.xy;
-          vShade=.88+.12*sin(s); vA=step(aSeed.w,uAmount)*step(1.8,distance(cameraPosition,uCenter+q));
+          vShade=.88+.12*sin(s); float vd=distance(cameraPosition,uCenter+q); vA=step(aSeed.w,uAmount)*step(1.8,vd)*smoothstep(25.,15.,vd);
           gl_Position=projectionMatrix*viewMatrix*vec4(uCenter+q+p,1.);
         }`,
-      fragmentShader: 'varying float vShade,vA; varying vec2 vQ; uniform float uGlow; void main(){ float d=length(vec2(vQ.x*1.55*(1.+.25*vQ.y),vQ.y))+.22*smoothstep(.45,1.,vQ.y)*smoothstep(.35,.0,abs(vQ.x)); if(vA<.5||d>.96) discard; gl_FragColor=vec4(vec3(1.,.70,.79)*vShade*(1.-uGlow*.35),.95);\n#include <colorspace_fragment>\n}',
+      fragmentShader: 'varying float vShade,vA; varying vec2 vQ; uniform float uGlow; void main(){ float d=length(vec2(vQ.x*1.55*(1.+.25*vQ.y),vQ.y))+.22*smoothstep(.45,1.,vQ.y)*smoothstep(.35,.0,abs(vQ.x)); if(vA<.02||d>.96) discard; gl_FragColor=vec4(vec3(1.,.70,.79)*vShade*(1.-uGlow*.5),.95*vA);\n#include <colorspace_fragment>\n}',
     });
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;

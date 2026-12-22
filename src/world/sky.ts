@@ -72,7 +72,7 @@ export class Sky {
     this.group.add(this.dome());
     const f = o.fuji === undefined ? TOWN_FUJI : o.fuji;
     if (f) this.group.add(this.distantFuji(f));
-    this.group.add(...this.ridges(o.ridges ?? [[420, 34, 0.72], [310, 27, 0.48], [215, 22, 0.24]]));
+    for (const r of this.ridges(o.ridges ?? [[420, 34, 0.72], [310, 27, 0.48], [215, 22, 0.24]])) this.group.add(r);
     this.update(0, new THREE.Vector3());
   }
 

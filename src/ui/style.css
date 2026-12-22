@@ -177,11 +177,11 @@ body.scenic #hud, body.scenic #toasts { visibility: hidden; }
 .level { display: flex; gap: 3px; }
 .level i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
 .level i.on { background: #ee7f9c; }
-.stamps { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
-.stamps div { aspect-ratio: 1; border-radius: 14px; background: var(--tint); display: grid; place-items: center; align-content: center; gap: 10px; font-weight: 700; color: var(--soft); text-align: center; }
-.stamps i { width: 58%; aspect-ratio: 1; border-radius: 50%; border: 3px dashed #bfc7dd; display: grid; place-items: center; font: 400 44px/1 var(--display); color: transparent; }
+.stamps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.stamps div { padding: 12px 4px 10px; font-size: 14px; border-radius: 12px; background: var(--tint); display: grid; place-items: center; align-content: center; gap: 10px; font-weight: 700; color: var(--soft); text-align: center; }
+.stamps i { width: min(72px, 80%); aspect-ratio: 1; border-radius: 50%; border: 3px dashed #bfc7dd; display: grid; place-items: center; font: 400 30px/1 var(--display); color: transparent; }
 .stamps .got { color: var(--ink); background: #fff4f1; }
-.stamps .got i { border: 5px double var(--shu); color: var(--shu); transform: rotate(-9deg); }
+.stamps .got i { border: 4px double var(--shu); color: var(--shu); transform: rotate(-9deg); }
 .shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .shop button { background: var(--tint); border: 2px solid transparent; border-radius: 12px; padding: 10px; min-height: 122px; text-align: center; font-weight: 700; display: grid; align-content: space-between; justify-items: center; gap: 2px; }
 .shop button:not(:disabled):hover { border-color: var(--ink); }
@@ -228,6 +228,7 @@ ol.line .primary { flex: none; min-width: 74px; } ol.line em { flex: none; font-
 @keyframes fade { from { opacity: 0; } }
 #scene .caption { display: flex; gap: 14px; align-items: center; } #scene p { margin: 0; } #scene .ja { font-size: 27px; line-height: 1.6; } #scene rt, #trip rt { color: #ffd6df; }
 #scene .romaji { color: #ffc9d5; } #scene .vi { color: #fff; }
+#scene .plain, #film .plain { color: var(--ink); }
 #scene .speak { background: rgb(255 255 255 / .2); }
 #scene .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-weight: 700; }
 .times { display: flex; background: rgb(12 16 40 / .6); border-radius: 10px; padding: 4px; }
@@ -252,8 +253,8 @@ ol.line .primary { flex: none; min-width: 74px; } ol.line em { flex: none; font-
 #trip .window i { position: absolute; left: 0; bottom: 0; }
 #trip .sun { left: 70% !important; bottom: 58% !important; width: 58px; height: 58px; border-radius: 50%; background: #fff6df; }
 #trip .far, #trip .mid, #trip .near, #trip .poles { width: 300%; height: 100%; background-repeat: repeat-x; background-position: left bottom; will-change: transform; }
-#trip .far { background-image: radial-gradient(ellipse 260px 120px at 50% 100%, var(--hill) 99%, transparent), radial-gradient(ellipse 190px 170px at 20% 100%, var(--hill) 99%, transparent); background-size: 520px 100%; opacity: .55; animation: run 26s linear infinite; }
-#trip .mid { background-image: radial-gradient(ellipse 150px 84px at 40% 100%, #f4b8c8 98%, transparent), radial-gradient(ellipse 120px 62px at 82% 100%, #f7cbd6 98%, transparent); background-size: 430px 100%; animation: run 9s linear infinite; }
+#trip .far { background-image: radial-gradient(ellipse 250px 120px at 50% 100%, var(--hill) 99%, transparent), radial-gradient(ellipse 180px 175px at 50% 100%, var(--hill) 99%, transparent); background-size: 520px 100%; background-position: 0 100%, 300px 100%; opacity: .55; animation: run 26s linear infinite; }
+#trip .mid { background-image: radial-gradient(ellipse 150px 84px at 50% 100%, #f4b8c8 98%, transparent), radial-gradient(ellipse 120px 62px at 50% 100%, #f7cbd6 98%, transparent); background-size: 430px 100%; background-position: 0 100%, 215px 100%; animation: run 9s linear infinite; }
 #trip .near { height: 12% !important; background: var(--field); }
 #trip .poles { background-image: linear-gradient(90deg, #4b3f3c 9px, transparent 0), linear-gradient(transparent 21%, #4b3f3c 21% 22.4%, transparent 0); background-size: 620px 100%, 100% 100%; animation: run2 1.9s linear infinite; }
 @keyframes run { to { transform: translateX(-33.33%); } } @keyframes run2 { to { transform: translateX(-620px); } }

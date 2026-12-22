@@ -92,7 +92,7 @@ const stationBoard = () => canvasTexture(860, 300, (c, w, h) => {
   c.font = `700 34px ${FONT.body}`; c.fillText('Sakuramachi', w / 2, h * 0.54);
   c.font = `700 32px ${FONT.body}`; c.textAlign = 'left'; c.fillText('ふじみ', 34, h * 0.9);
   c.textAlign = 'right'; c.fillText('みずうみ', w - 34, h * 0.9);
-});
+}, 'さくらまちふじみずうSakuramachi');
 
 export function station(k: Kit) {
   // Nhà ga gỗ ở phía tây lối vào
