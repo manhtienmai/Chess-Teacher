@@ -22,7 +22,7 @@ export class CameraRig {
   /** Mỗi khung giới thiệu kéo dài bao lâu. */
   private static readonly SHOT = 4.4;
 
-  get wide() { return innerWidth > 760 && innerWidth > innerHeight; }
+  get wide() { return innerWidth > innerHeight * 1.15; }
   get baseFov() { return innerWidth < innerHeight ? 62 : 52; }
   resize() { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); }
   /** Lần cập nhật tới sẽ nhảy thẳng tới vị trí mới thay vì trượt. */
