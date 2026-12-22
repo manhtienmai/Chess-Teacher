@@ -63,7 +63,7 @@ export interface Ride {
 export interface Shot { from: V3; at: V3; fov?: number }
 export interface Ambience { wind?: number; water?: number; city?: number; birds?: number; insects?: number; /** Chuông gió dưới mái tháp, mái chùa. */ chime?: number }
 /** Hiệu ứng âm thanh khi khám phá một vật. */
-export type Cue = 'bell' | 'bonsho' | 'meow' | 'train' | 'chime' | 'splash' | 'horn';
+export type Cue = 'bell' | 'bonsho' | 'meow' | 'train' | 'chime' | 'splash' | 'horn' | 'uguisu';
 
 const BODY = 0.38; // bán kính thân nhân vật
 
@@ -94,6 +94,8 @@ export abstract class Region {
   readonly petals: Petals;
   protected colliders: Collider[] = [];
   protected posts: { x: number; z: number; r: number; level?: number }[] = [];
+  /** Đèn lồng, cột đèn mảnh: không cản bước chân, nhưng camera cần lách qua. */
+  private slim: { x: number; z: number; r: number; level?: number }[] = [];
   private sparkles: THREE.Points | null = null;
   private pointTex: THREE.Texture | null = null;
 
@@ -152,7 +154,7 @@ export abstract class Region {
     const g = k.finish();
     this.scene.add(g);
     this.colliders.push(...k.colliders.map((c) => ({ ...c, level: c.level ?? level })));
-    if (k.lamps.length) this.glows(k.lamps);
+    if (k.lamps.length) { this.glows(k.lamps); this.slim.push(...k.lamps.map((l) => ({ x: l.p.x, z: l.p.z, r: 0.2, level }))); }
     return g;
   }
   addPost(x: number, z: number, r: number, level = 0) { const p = { x, z, r, level }; this.posts.push(p); return () => { this.posts = this.posts.filter((q) => q !== p); }; }
@@ -273,7 +275,7 @@ export abstract class Region {
     if (flat < 0.4) return 0;
     const ux = dir.x / flat, uz = dir.z / flat;
     let out = 0;
-    for (const p of this.posts) {
+    for (const list of [this.posts, this.slim]) for (const p of list) {
       if (p.r > 0.6 || (p.level ?? 0) !== this.level) continue;
       const dx = p.x - origin.x, dz = p.z - origin.z, along = dx * ux + dz * uz;
       if (along < 0.75 || along > room * flat + 0.4) continue;

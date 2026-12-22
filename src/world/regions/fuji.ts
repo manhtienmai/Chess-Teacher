@@ -23,7 +23,6 @@ const LOOKS: Record<string, Look> = {
 };
 /** Máy yếu: những cụm nhà ở sâu trong bờ không cần soi bóng xuống hồ. */
 const DRY = new Set(['station', 'trail', 'skyGate', 'hanami', 'park', 'promenade']);
-const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
 /** Màn hình dọc (điện thoại): khung ngắm hẹp ngang nên cần hướng máy riêng. */
 const TALL = innerWidth < innerHeight;
 /** Chỗ bà Haru đặt giá vẽ. */
@@ -298,14 +297,11 @@ export default class Fuji extends Region {
     const lit = this.sky.shadowRange + (this.lite ? 0 : 14); for (const c of this.casters) c.m.castShadow = Math.hypot(c.at.x - focus.x, c.at.z - focus.z) < lit + c.r;
     for (const { at, list } of this.movers) { const p = at instanceof THREE.Vector3 ? at : at.position, on = Math.hypot(p.x - focus.x, p.z - focus.z) < lit + 16; for (const m of list) m.castShadow = on; }
     for (const q of this.signs) q.m.visible = eye.distanceTo(q.at) < q.far;
-    // Khách đi ngang sát ống kính thì tạm ẩn, để không che mất khung cảnh
     for (const { crowd, x0, x1 } of this.crowds) {
       crowd.group.visible = Math.hypot(Math.max(x0 - eye.x, 0, eye.x - x1), eye.z - 12) < 105; if (!crowd.group.visible) continue;
       if (this.lite) for (const m of crowd.group.children) m.castShadow = focus.x > x0 - 20 && focus.x < x1 + 20;
-      for (const b of crowd.people) if (Math.hypot(b.x - eye.x, b.z - eye.z) < 3) (crowd.group.getObjectByName(b.set ? 'crowd-yukata' : 'crowd-casual') as THREE.InstancedMesh).setMatrixAt(b.slot, GONE);
     }
     this.riders.group.visible = eye.distanceTo(this.boat.position) < 95;
-    if (eye.distanceTo(this.boat.position) < 14) { const v = new THREE.Vector3(); for (const b of this.riders.people) if (this.boat.localToWorld(v.set(b.x, B.APPARE.deck + 1.1, b.z)).distanceTo(eye) < 2.3) (this.riders.group.getObjectByName(b.set ? 'crowd-yukata' : 'crowd-casual') as THREE.InstancedMesh).setMatrixAt(b.slot, GONE); }
     // Hai người có lời thoại: đứng quá xa thì chỉ còn vài điểm ảnh
     this.folk ??= this.npcs.flatMap((n) => { const root = this.scene.children.find((c) => c.position.x === n.x && c.position.z === n.z); return root ? [{ root, x: n.x, z: n.z }] : []; });
     for (const f of this.folk) if (Math.hypot(f.x - eye.x, f.z - eye.z) > 70) f.root.visible = false;
@@ -326,7 +322,7 @@ export default class Fuji extends Region {
     this.ambience.chime = focus.y > CLEARING.y - 1 && focus.x > -116 ? 1 : 0; // chuông gió trên giá ema
     this.trail.update(dt, this.boat, B.APPARE.stern); this.riders.update(dt);
     // Bước ra khỏi vòm hoa trước ga: núi hiện trọn cùng một cơn gió cánh hoa
-    const north = focus.z > 29; if (this.wasNorth && !north && Math.abs(focus.x) < 9) this.gust = 1; this.wasNorth = north; this.gust = Math.max(0, this.gust - dt / 7);
+    const north = focus.z > 29; if (this.wasNorth && !north && Math.abs(focus.x) < 9) { this.gust = 1; this.play('uguisu', 0.8); } this.wasNorth = north; this.gust = Math.max(0, this.gust - dt / 7);
     this.petalBoat.position.y = 0.02 + Math.sin(t * 0.9 + 2) * 0.016; this.petalBoat.rotation.z = Math.sin(t * 0.7) * 0.02;
     this.rowboat.position.y = 0.02 + Math.sin(t * 1.1) * 0.018; this.rowboat.rotation.z = Math.sin(t * 0.8) * 0.022;
     for (const c of this.crowds) if (c.crowd.group.visible) c.crowd.update(dt, focus);

@@ -92,7 +92,7 @@ export class Sound {
   }
   /** Chim chích bụi: ホーホケキョ. */
   private chirp() {
-    if (Math.random() < 0.35) { this.tone(1500, 0.75, 0.028, 'sine', 0, 1.02); this.tone(2100, 0.1, 0.035, 'sine', 0.8, 1.5); this.tone(3000, 0.09, 0.035, 'sine', 0.92, 0.75); this.tone(2300, 0.2, 0.03, 'sine', 1.03, 0.7); return; }
+    if (Math.random() < 0.35) { this.uguisu(); return; }
     const n = 2 + Math.floor(Math.random() * 3), hz = 2600 + Math.random() * 1200;
     for (let i = 0; i < n; i++) this.tone(hz * (1 + Math.random() * 0.15), 0.07, 0.022, 'sine', i * 0.11, 1.35);
   }
@@ -159,12 +159,14 @@ export class Sound {
   /** Đại hồng chung: tiếng trầm ngân dài. */
   bonsho() { for (const [m, v, d] of [[1, 0.42, 7], [1.51, 0.12, 4.5], [2.02, 0.16, 4], [2.74, 0.09, 2.6], [4.1, 0.05, 1.4]]) { this.tone(98 * m, d, v); this.tone(98.9 * m, d * 0.9, v * 0.5); } this.noise(0.12, 0.35, 420); }
   chime() { [659, 784, 988, 1319].forEach((f, i) => this.tone(f, 0.55, 0.1, 'sine', i * 0.16)); }
+  /** Chim oanh Nhật 鶯 hót "hō-hokekyo", tiếng báo xuân. */
+  uguisu(vol = 0.03) { this.tone(1500, 0.75, vol, 'sine', 0, 1.02); this.tone(2100, 0.1, vol * 1.2, 'sine', 0.8, 1.5); this.tone(3000, 0.09, vol * 1.2, 'sine', 0.92, 0.75); this.tone(2300, 0.2, vol, 'sine', 1.03, 0.7); }
   horn() { this.tone(311, 0.9, 0.09, 'sawtooth'); this.tone(392, 0.9, 0.07, 'sawtooth'); }
   splash() { this.noise(0.5, 0.25, 1400); }
   shutter() { this.noise(0.035, 0.5, 5000); setTimeout(() => this.noise(0.05, 0.35, 3500), 70); }
   /** Tiếng tàu chạy qua mối nối ray: gọi khi đang di chuyển giữa các ga. */
   rail(seconds: number) { for (let t = 0.2; t < seconds; t += 0.62) setTimeout(() => { this.noise(0.09, 0.28, 240); setTimeout(() => this.noise(0.09, 0.2, 240), 130); }, t * 1000); }
-  cue(c: Cue) { ({ bell: () => this.bell(), bonsho: () => this.bonsho(), meow: () => this.meow(), train: () => this.horn(), chime: () => this.chime(), splash: () => this.splash(), horn: () => this.horn() })[c](); }
+  cue(c: Cue) { ({ bell: () => this.bell(), bonsho: () => this.bonsho(), meow: () => this.meow(), train: () => this.horn(), chime: () => this.chime(), splash: () => this.splash(), horn: () => this.horn(), uguisu: () => this.uguisu(0.06) })[c](); }
   boom() { this.noise(1.1, 0.32, 260); }
   meow() { this.tone(620, 0.36, 0.1, 'sawtooth', 0, 1.35); this.tone(830, 0.3, 0.07, 'sawtooth', 0.2, 0.7); }
   step(wood: boolean) { this.noise(0.05, wood ? 0.09 : 0.05, wood ? 900 : 1500); }

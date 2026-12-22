@@ -477,7 +477,12 @@ export default class Temple extends Region {
     const isle = ([x, z, s]: [number, number, number]) => [{ x, z, r: 1.7 * s }, { x: x + Math.cos(x) * 1.2, z: z + Math.sin(x) * 1.2, r: 1.15 * s }];
     const court = courtMap({
       rect: { x0: -34, x1: 34, z0: -61.8, z1: -0.1 }, paths: here(-62, 0), cell: this.lite ? 0.28 : 0.15, walls: { x0: -33.4, x1: 33.4, z0: -90, z1: -0.35 }, moss: COURT_TREES.flatMap(isle), drip: [HALL.x, HALL.z, 11.7, 10.2],
-      gravel: (x, z) => { const ax = Math.abs(x), a = smooth(-36.2, -34.8, z + (ax > 15 ? 0 : 6)), b = smooth(15.8, 14.8, ax) * (x < 0 ? smooth(1.2, 2.2, L.pondEdge(x, z)) : 1); return Math.max(a, b) * smooth(33.5, 33.3, ax) * (x < -13 && z < -31 ? smooth(1.2, 2.2, L.pondEdge(x, z)) * smooth(-37, -34.5, z) : 1); },
+      gravel: (x, z) => {
+        const ax = Math.abs(x), west = x < -13 && z < -31;
+        if (ax > 33.5) return 0;
+        const shore = x < 0 && z < -30 ? smooth(1.2, 2.2, L.pondEdge(x, z)) : 1;
+        return Math.max(smooth(-36.2, -34.8, z + (ax > 15 ? 0 : 6)), ax < 15.8 ? smooth(15.8, 14.8, ax) * shore : 0) * smooth(33.5, 33.3, ax) * (west ? shore * smooth(-37, -34.5, z) : 1);
+      },
       solids: [...[-7.6, -12.6, -28.6, -33].flatMap((z) => [-3.3, 3.3].map((x) => ({ x, z, r: 0.5 }))), { x: -10.4, z: -24, r: 2.4 }, { x: 20.6, z: -25.4, r: 2.4 }, { x: L.HERO.x, z: L.HERO.z, r: 2.5 }, { x0: 10.2, x1: 14.6, z0: -10.3, z1: -6.9 }, { x0: 24.9, x1: 29.6, z0: -21.9, z1: -14.9 }, { x0: L.BELL.x - 2.75, x1: L.BELL.x + 2.75, z0: L.BELL.z - 2.75, z1: L.BELL.z + 2.75 }, { x0: 13.6, x1: 14.9, z0: -27.6, z1: -20.2 }, { x0: -9, x1: 9, z0: -56, z1: -40.5 }, { x0: 16, x1: 34.8, z0: -57, z1: -41.7 }],
     });
     const yard = courtMap({

@@ -60,7 +60,7 @@ const npcs: NpcSpec[] = [
         { ja: '{三|みっ}つです。', romaji: 'Mittsu desu.', vi: 'Ba ạ.', ok: true },
         { ja: '{五|いつ}つです。', romaji: 'Itsutsu desu.', vi: 'Năm ạ.', why: '五つ (itsutsu) là năm. Đếm lại thử xem.' },
       ]);
-      await t.say({ ja: 'スカイツリーは ろっぴゃくさんじゅうよん メートルです。', romaji: 'Sukaitsurī wa roppyaku sanjū yon mētoru desu.', vi: '' }, { hideVi: true });
+      await t.say({ ja: 'スカイツリーは ろっぴゃくさんじゅうよん メートルです。', romaji: 'Sukaitsurī wa roppyaku sanjūyon mētoru desu.', vi: '' }, { hideVi: true });
       await t.choose('Bác Gen vừa nói tháp cao bao nhiêu?', [
         { ja: '333 m', romaji: '', vi: '333 mét', why: '333 đọc là さんびゃくさんじゅうさん. Đó là chiều cao của Tháp Tokyo.' },
         { ja: '634 m', romaji: '', vi: '634 mét', ok: true },

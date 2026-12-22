@@ -19,7 +19,7 @@ export function ribbons(paths: Path[]): Ribbon[] {
     return { w: p.w, pts, box: { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) } };
   });
 }
-const boxDist = (r: Rect, x: number, z: number) => { const a = Math.max(r.x0 - x, x - r.x1), b = Math.max(r.z0 - z, z - r.z1); return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b); };
+const boxDist = (r: Rect, x: number, z: number) => { const a = Math.max(r.x0 - x, x - r.x1), b = Math.max(r.z0 - z, z - r.z1); return a > 0 && b > 0 ? Math.sqrt(a * a + b * b) : a > b ? a : b; };
 /** Khoảng cách tới mép lối đi gần nhất, âm khi ở trong; `best` để bỏ sớm những lối đi ở xa. */
 function ribbonDist(list: Ribbon[], x: number, z: number, best = Infinity, skip?: Ribbon) {
   for (const r of list) {
@@ -50,7 +50,9 @@ export function courtMap(o: CourtSpec): Court {
     let m = o.walls ? -boxDist(o.walls, x, z) - 0.5 : 9; // dải rêu dọc chân tường
     for (const c of o.moss) { const dx = x - c.x, dz = z - c.z; if (Math.abs(dx) < 6 && Math.abs(dz) < 6) m = Math.min(m, Math.sqrt(dx * dx + dz * dz) - c.r); }
     let e = Math.max(m, 0) + 0.05;
-    for (const s of o.solids) { const v = 'r' in s ? Math.hypot(x - s.x, z - s.z) - s.r : boxDist(s, x, z); if (v < e) e = v; }
+    for (const s of o.solids) {
+      if ('r' in s) { const dx = x - s.x, dz = z - s.z, far = e + s.r; if (dx > far || dx < -far || dz > far || dz < -far) continue; e = Math.min(e, Math.sqrt(dx * dx + dz * dz) - s.r); } else { const v = boxDist(s, x, z); if (v < e) e = v; }
+    }
     e = ribbonDist(o.paths, x, z, e);
     d[k] = half(Math.max(e, 0)); d[k + 1] = half(clamp(m, -4, 4)); d[k + 3] = half(g);
   }

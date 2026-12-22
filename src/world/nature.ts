@@ -235,7 +235,7 @@ export class Flora {
       limb(p, V(0, y - (i ? 0 : 0.4), 0), V(0, y + 1.02, 0), 0.085 - i * 0.004, 0.08 - i * 0.004, i % 2 ? '#7fae57' : '#8fba63', 6, true);
       limb(p, V(0, y + 0.99, 0), V(0, y + 1.05, 0), 0.098 - i * 0.004, 0.098 - i * 0.004, '#c9d8a0', 6, true);
     }
-    this.instanced(mergeGeometries(p)!, windy(new THREE.MeshLambertMaterial({ vertexColors: true }), { sway: 0.5, fade: true }), spots, null);
+    this.instanced(mergeGeometries(p)!, windy(new THREE.MeshLambertMaterial({ vertexColors: true }), { sway: 0.5 }), spots, null);
     const blobs = [{ x: 0.2, y: 8.9, z: 0, r: 1.1 }, { x: -0.3, y: 7.4, z: 0.3, r: 1.15 }, { x: 0.3, y: 6.1, z: -0.3, r: 0.9 }];
     this.instanced(crown(blobs, 46, 0.62, 13, 0.9), this.leafMaterial(0.5), spots, ['#9cc465', '#86b659', '#b0cf74'], false, false);
   }
