@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => {
   const single = mode === 'single';
   return {
     base: './',
+    server: { hmr: mode === 'lab' ? false : undefined }, // lab: không tự tải lại, dùng khi chụp ảnh kiểm tra
     plugins: single ? [viteSingleFile()] : [],
     build: {
       outDir: single ? 'dist-single' : 'dist',

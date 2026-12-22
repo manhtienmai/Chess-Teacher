@@ -23,8 +23,9 @@
   <nav id="bar" aria-label="Công cụ">
     <span id="petals" title="Cánh hoa: dùng để trang trí vườn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22C5 17 4 9 9 3l3 3 3-3c5 6 4 14-3 19z"/></svg><b>0</b></span>
     <button id="btn-time" type="button" title="Đổi thời gian trong ngày (T)"><b></b><small></small></button>
+    <button id="btn-travel" type="button" title="Bản đồ tuyến tàu (V)"><b>旅</b><small>Đi tàu</small></button>
     <button id="btn-words" type="button" title="Sổ từ vựng (B)"><b>単語</b><small></small></button>
-    <button id="btn-stamps" type="button" title="Sổ con dấu (M)"><b>印</b><small></small></button>
+    <button id="btn-stamps" type="button" title="Con dấu và bưu ảnh (M)"><b>印</b><small></small></button>
     <button id="btn-settings" type="button" title="Cài đặt (O)"><b>設定</b><small>Cài đặt</small></button>
   </nav>
   <button id="btn-garden" class="primary" type="button" hidden>Trang trí vườn <kbd>G</kbd></button>
@@ -47,6 +48,10 @@
   </form>
 </section>
 
+<section id="scene" aria-label="Ngắm cảnh" hidden></section>
+<section id="film" aria-label="Giới thiệu vùng đất" hidden></section>
+<section id="trip" aria-live="polite" aria-label="Đang di chuyển" hidden></section>
+<div id="flash" hidden></div>
 <section id="talk" role="dialog" aria-live="polite" aria-label="Hội thoại" hidden></section>
 <section id="card" role="dialog" aria-label="Thẻ từ vựng" hidden></section>
 <section id="placer" aria-label="Đặt đồ trang trí" hidden></section>

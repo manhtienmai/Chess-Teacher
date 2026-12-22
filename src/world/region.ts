@@ -1,0 +1,277 @@
+import * as THREE from 'three';
+import type { Look } from '../characters/avatar';
+import { clamp } from '../core/math';
+import { DETAIL_LAYER } from '../render/quality';
+import { shared, type Collider, type Kit } from './kit';
+import { Petals } from './nature';
+import { Sky, type SkyOptions } from './sky';
+
+export interface Area { id: string; ja: string; kana: string; romaji: string; vi: string }
+
+export type SpotKind = 'word' | 'npc' | 'garden' | 'view' | 'gate' | 'ride' | 'travel';
+export interface Spot {
+  id: string;
+  kind: SpotKind;
+  x: number; y: number; z: number;
+  /** Bán kính tương tác. */
+  r: number;
+  /** Tầng (0 = mặt đất). Đài quan sát dùng tầng khác để có thể nằm chồng lên nhau. */
+  level?: number;
+}
+
+export interface NpcPlace { id: string; x: number; z: number; face: number; look: Look; level?: number }
+
+/** 絶景: điểm ngắm cảnh có khung hình được sắp đặt sẵn. */
+export interface Viewpoint {
+  id: string;
+  /** Có ký hiệu furigana. */
+  ja: string; romaji: string; vi: string;
+  /** Chỗ đứng trong thế giới để mở điểm ngắm. */
+  x: number; z: number; level?: number;
+  /** Camera trôi rất chậm từ `from` sang `to` (nếu có) trong khi nhìn về `at`. */
+  from: V3; to?: V3; at: V3; atTo?: V3;
+  fov?: number;
+  /** Buổi đẹp nhất 0..3; vào điểm ngắm sẽ gợi ý buổi này. */
+  best: number;
+  /** Nới vùng bóng đổ cho khung hình rộng. */
+  shadow?: number;
+}
+export type V3 = [number, number, number];
+
+/** Cửa, thang máy: đưa người chơi tới chỗ khác trong cùng vùng. */
+export interface Gate { id: string; ja: string; romaji: string; vi: string; to: { x: number; z: number; yaw: number; level?: number }; /** Câu thông báo khi đi, ví dụ thang máy. */ say?: { ja: string; romaji: string; vi: string }; seconds?: number }
+
+/** Chuyến đi ngắm cảnh (thuyền, cáp treo). Người chơi ngồi trên `object` đang chạy dọc `curve`. */
+export interface Ride {
+  id: string; ja: string; romaji: string; vi: string;
+  object: THREE.Object3D;
+  curve: THREE.Curve<THREE.Vector3>;
+  seconds: number;
+  /** Chỗ ngồi trong hệ toạ độ của object. */
+  seat: V3;
+  /** Chỗ đặt chân sau khi xuống. */
+  end: { x: number; z: number; yaw: number; level?: number };
+  /** Khoảng cách camera khi ngồi trên thuyền. */
+  dist?: number;
+}
+
+export interface Shot { from: V3; at: V3; fov?: number }
+export interface Ambience { wind?: number; water?: number; city?: number; birds?: number; insects?: number }
+/** Hiệu ứng âm thanh khi khám phá một vật. */
+export type Cue = 'bell' | 'bonsho' | 'meow' | 'train' | 'chime' | 'splash' | 'horn';
+
+const BODY = 0.38; // bán kính thân nhân vật
+
+/**
+ * Một vùng đất có thể dạo chơi. Lớp con dựng cảnh trong constructor,
+ * khai báo địa hình qua `height`, rồi đăng ký các điểm tương tác.
+ */
+export abstract class Region {
+  readonly scene = new THREE.Scene();
+  readonly sky: Sky;
+  readonly spots: Spot[] = [];
+  readonly npcs: NpcPlace[] = [];
+  readonly views: Viewpoint[] = [];
+  readonly gates = new Map<string, Gate>();
+  readonly rides = new Map<string, Ride>();
+  /** Các khung hình giới thiệu khi lần đầu tới đây (camera lướt qua lần lượt). */
+  intro: Shot[] = [];
+  spawn = { x: 0, z: 0, yaw: 0 };
+  /** Buổi khi vừa tới. */
+  arrival = 0;
+  /** Giới hạn đi lại trên mặt đất. */
+  limits = { x0: -60, x1: 60, z0: -60, z1: 60 };
+  ambience: Ambience = { wind: 1 };
+  /** Tầng hiện tại của người chơi. */
+  level = 0;
+  readonly petals: Petals;
+  protected colliders: Collider[] = [];
+  protected posts: { x: number; z: number; r: number; level?: number }[] = [];
+  private sparkles: THREE.Points | null = null;
+  private pointTex: THREE.Texture | null = null;
+
+  constructor(readonly lite: boolean, sky: SkyOptions = {}) {
+    this.sky = new Sky(this.scene, sky);
+    this.petals = new Petals(lite ? 180 : 460);
+    this.petals.mesh.layers.set(DETAIL_LAYER);
+    this.scene.add(this.petals.mesh);
+  }
+
+  /** Độ cao địa hình. */
+  abstract height(x: number, z: number): number;
+  /** Tên khu vực hiển thị trên bảng tên ga. */
+  abstract area(x: number, z: number): Area;
+  /** Độ cao nơi đặt chân, tính cả cầu, bậc thềm, đài quan sát (`this.level`). */
+  ground(x: number, z: number): number { return this.height(x, z); }
+  /** Chất liệu dưới chân, để chọn tiếng bước. */
+  surface(_x: number, _z: number): 'stone' | 'wood' | 'grass' { return 'stone'; }
+  /** Lượng cánh hoa rơi 0..1 quanh người chơi. */
+  petalRain(_focus: THREE.Vector3): number { return 1; }
+  /** Ràng buộc riêng (bờ nước, lan can cầu…). Sửa `to` tại chỗ. */
+  protected confine(_from: { x: number; z: number }, _to: { x: number; z: number }): void {}
+  /** Phản ứng khi người chơi xem một từ hay đồ vật. */
+  inspect(_id: string): Cue | null { return null; }
+  /** Hoạt cảnh riêng mỗi khung hình. */
+  protected tick(_dt: number, _t: number, _focus: THREE.Vector3): void {}
+  /** Gọi khi người chơi đổi tầng (lên đài quan sát chẳng hạn). */
+  onLevel(_level: number): void {}
+
+  // ——— Đăng ký nội dung ———
+  protected word(id: string, x: number, z: number, y = 1.6, r = 3, level = 0) {
+    const keep = this.level;
+    this.level = level;
+    this.spots.push({ id, kind: 'word', x, y: this.ground(x, z) + y, z, r, level });
+    this.level = keep;
+  }
+  protected view(v: Viewpoint, r = 2.6) {
+    this.views.push(v);
+    this.place({ id: v.id, kind: 'view', x: v.x, z: v.z, r, level: v.level }, 1.7);
+  }
+  protected gate(g: Gate, x: number, z: number, r = 2.4, level = 0) { this.gates.set(g.id, g); this.place({ id: g.id, kind: 'gate', x, z, r, level }, 1.9); }
+  protected ride(g: Ride, x: number, z: number, r = 2.6) { this.rides.set(g.id, g); this.place({ id: g.id, kind: 'ride', x, z, r }, 1.9); }
+  /** Ga tàu của vùng: nơi mở bản đồ tuyến. */
+  protected stop(x: number, z: number, r = 3) { this.place({ id: 'travel', kind: 'travel', x, z, r }, 2); }
+  private place(s: Omit<Spot, 'y'>, y: number) {
+    const keep = this.level;
+    this.level = s.level ?? 0;
+    this.spots.push({ ...s, y: this.ground(s.x, s.z) + y });
+    this.level = keep;
+  }
+
+  /** Thêm một bộ dựng hình đã hoàn tất: mesh, khối va chạm và quầng đèn. */
+  protected addKit(k: Kit, level = 0): THREE.Group {
+    const g = k.finish();
+    this.scene.add(g);
+    this.colliders.push(...k.colliders.map((c) => ({ ...c, level: c.level ?? level })));
+    if (k.lamps.length) this.glows(k.lamps);
+    return g;
+  }
+  addPost(x: number, z: number, r: number, level = 0) { const p = { x, z, r, level }; this.posts.push(p); return () => { this.posts = this.posts.filter((q) => q !== p); }; }
+
+  private pointTexture() {
+    if (this.pointTex) return this.pointTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    return (this.pointTex = new THREE.CanvasTexture(c));
+  }
+
+  /** Quầng sáng ấm quanh đèn ban đêm. Màu mặc định là vàng cam của giấy dầu. */
+  protected glows(lamps: { p: THREE.Vector3; r: number }[], color: THREE.ColorRepresentation = '#ff9e47', power = 0.62) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => l.p.toArray()), 3));
+    g.setAttribute('aSize', new THREE.Float32BufferAttribute(lamps.map((l) => l.r), 1));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uMap: { value: this.pointTexture() }, uGlow: shared.glow, uScale: shared.pointScale, uColor: { value: new THREE.Color(color) }, uPower: { value: power } },
+      vertexShader: 'attribute float aSize; uniform float uScale; void main(){ vec4 v=modelViewMatrix*vec4(position,1.); gl_PointSize=min(aSize*uScale/-v.z,uScale*.6); gl_Position=projectionMatrix*v; gl_Position.z-=.004*gl_Position.w; }',
+      fragmentShader: 'uniform sampler2D uMap; uniform float uGlow,uPower; uniform vec3 uColor; void main(){ float a=texture2D(uMap,gl_PointCoord).a; gl_FragColor=vec4(uColor*a*uGlow*uPower,1.); }',
+    });
+    const pts = new THREE.Points(g, mat);
+    pts.frustumCulled = false;
+    pts.renderOrder = 4;
+    this.scene.add(pts);
+    return pts;
+  }
+
+  /** Đốm hoa sáng báo hiệu từ chưa khám phá. */
+  setUndiscovered(ids: string[]) {
+    if (this.sparkles) { this.scene.remove(this.sparkles); this.sparkles.geometry.dispose(); (this.sparkles.material as THREE.Material).dispose(); this.sparkles = null; }
+    const list = this.spots.filter((s) => s.kind === 'word' && ids.includes(s.id));
+    if (!list.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap((s) => [s.x, s.y + 0.25, s.z]), 3));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { uTime: shared.time, uScale: shared.pointScale },
+      vertexShader: 'uniform float uTime,uScale; varying float vP; varying float vF; void main(){ vec3 p=position; vP=position.x*3.+position.z; p.y+=sin(uTime*2.+vP)*.1; vec4 v=modelViewMatrix*vec4(p,1.); vF=smoothstep(75.,45.,-v.z); gl_PointSize=clamp(uScale*.34/-v.z,uScale*.008,uScale*.066); gl_Position=projectionMatrix*v; }',
+      fragmentShader: `uniform float uTime; varying float vP,vF; void main(){ vec2 p=gl_PointCoord*2.-1.; float a=atan(p.y,p.x)+uTime*.5, r=length(p);
+        float petal=.5+.32*abs(cos(a*2.5)); float s=smoothstep(petal+.06,petal-.02,r)*vF; float core=smoothstep(.2,.14,r); if(s<.05) discard;
+        gl_FragColor=vec4(mix(vec3(1.,.45,.58),vec3(1.,.93,.6),core),s);
+        #include <colorspace_fragment>
+        }`,
+    });
+    this.sparkles = new THREE.Points(g, mat);
+    this.sparkles.frustumCulled = false;
+    this.sparkles.renderOrder = 5;
+    this.sparkles.layers.set(DETAIL_LAYER);
+    this.scene.add(this.sparkles);
+  }
+  /** Ẩn các dấu hiệu trò chơi khi đang ngắm cảnh. */
+  setMarkers(on: boolean) { if (this.sparkles) this.sparkles.visible = on; }
+
+  /** Đẩy vị trí mới ra khỏi vật cản. `from` là vị trí trước đó. */
+  resolve(from: { x: number; z: number }, to: { x: number; z: number }) {
+    const L = this.level;
+    if (L === 0) { to.x = clamp(to.x, this.limits.x0, this.limits.x1); to.z = clamp(to.z, this.limits.z0, this.limits.z1); }
+    for (let pass = 0; pass < 2; pass++) {
+      this.confine(from, to);
+      let { x, z } = to;
+      for (const c of this.colliders) {
+        if ((c.level ?? 0) !== L || x < c.x0 - BODY || x > c.x1 + BODY || z < c.z0 - BODY || z > c.z1 + BODY) continue;
+        const d = [x - (c.x0 - BODY), c.x1 + BODY - x, z - (c.z0 - BODY), c.z1 + BODY - z], m = Math.min(...d);
+        if (m === d[0]) x = c.x0 - BODY; else if (m === d[1]) x = c.x1 + BODY; else if (m === d[2]) z = c.z0 - BODY; else z = c.z1 + BODY;
+      }
+      for (const p of this.posts) {
+        if ((p.level ?? 0) !== L) continue;
+        const dx = x - p.x, dz = z - p.z, l = Math.hypot(dx, dz), min = p.r + BODY * 0.8;
+        if (l < min && l > 1e-4) { x = p.x + (dx / l) * min; z = p.z + (dz / l) * min; }
+      }
+      to.x = x; to.z = z;
+    }
+    this.confine(from, to);
+  }
+
+  /** Khoảng cách camera tối đa trước khi đâm vào nhà. */
+  cameraRoom(origin: THREE.Vector3, dir: THREE.Vector3, want: number): number {
+    const steps = 18;
+    for (let i = 2; i <= steps; i++) {
+      const t = (want * i) / steps, x = origin.x + dir.x * t, y = origin.y + dir.y * t, z = origin.z + dir.z * t;
+      if (this.colliders.some((c) => (c.level ?? 0) === this.level && c.h > 2.5 && y < c.h && x > c.x0 - 0.35 && x < c.x1 + 0.35 && z > c.z0 - 0.35 && z < c.z1 + 0.35)) return Math.max(0.6, (want * (i - 1)) / steps);
+    }
+    return want;
+  }
+
+  nearest(p: { x: number; z: number }): Spot | null {
+    let best: Spot | null = null, bd = Infinity;
+    for (const s of this.spots) {
+      if ((s.level ?? 0) !== this.level) continue;
+      const d = Math.hypot(s.x - p.x, s.z - p.z);
+      if (d >= s.r) continue;
+      const w = d - (s.kind === 'npc' ? 0.8 : s.kind === 'gate' || s.kind === 'ride' ? 0.4 : 0);
+      if (w < bd) { bd = w; best = s; }
+    }
+    return best;
+  }
+
+  /** `player`: vị trí người chơi. `focus`: tâm vùng cần bóng đổ. `eye`: vị trí camera. */
+  update(dt: number, player: THREE.Vector3, focus: THREE.Vector3 = player, eye: THREE.Vector3 = player) {
+    shared.time.value += dt;
+    this.sky.update(dt, focus, eye);
+    this.petals.update(eye.distanceTo(player) < 25 ? player : eye, this.petalRain(player));
+    this.tick(dt, shared.time.value, player);
+  }
+
+  /** Giải phóng bộ nhớ GPU khi rời vùng. */
+  dispose() {
+    const mats = new Set<THREE.Material>(), geos = new Set<THREE.BufferGeometry>();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) geos.add(m.geometry);
+      if (m.material) for (const x of Array.isArray(m.material) ? m.material : [m.material]) mats.add(x);
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.Light) o.dispose();
+      if ('rt' in o) (o as unknown as { dispose(): void }).dispose();
+    });
+    geos.forEach((g) => { if (!g.userData.shared) g.dispose(); });
+    mats.forEach((m) => {
+      if (m.userData.shared) return;
+      const maps = [...Object.values(m), ...Object.values((m as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u?.value)];
+      for (const t of maps) if (t instanceof THREE.Texture && !t.userData.shared) t.dispose();
+      m.dispose();
+    });
+    this.pointTex?.dispose();
+    this.scene.clear();
+  }
+}

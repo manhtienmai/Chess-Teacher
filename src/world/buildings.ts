@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FONT, canvasTexture, textSign, type Color, type Kit } from './kit';
-import { BRIDGE, GARDEN, POND } from './layout';
+import { BRIDGE, GARDEN, POND } from './regions/town-layout';
 import { bicycle } from './props';
 
 const PLASTER = '#f1eadb', BEAM = '#4b3328', WOOD = '#6f4a34', WOOD_L = '#a3764f', DARK = '#2c2726', RED = '#d8432c', PAPER = '#fff3d6';

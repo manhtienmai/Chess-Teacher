@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { damp, turn } from '../core/math';
 
 export type HairStyle = 'short' | 'bob' | 'long' | 'bun';
@@ -12,8 +13,13 @@ const ramp = (() => {
   const t = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
   t.minFilter = t.magFilter = THREE.NearestFilter;
   t.needsUpdate = true;
+  t.userData.shared = true;
   return t;
 })();
+/** Mọi bộ phận sau khi gộp dùng chung một vật liệu tô theo màu đỉnh. */
+const baked = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp, side: THREE.DoubleSide });
+baked.userData.shared = true;
+
 const mat = (c: THREE.ColorRepresentation) => new THREE.MeshToonMaterial({ color: c, gradientMap: ramp });
 const V2 = (x: number, y: number) => new THREE.Vector2(x, y);
 
@@ -25,7 +31,7 @@ export class Avatar {
   private head = new THREE.Group();
   private arms: THREE.Group[] = [];
   private legs: THREE.Group[] = [];
-  private skirt: THREE.Object3D | null = null;
+  private skirt: THREE.Group | null = null;
   private lids: THREE.Object3D[] = [];
   private phase = 0;
   private speed = 0;
@@ -36,10 +42,34 @@ export class Avatar {
   facing = 0;
   /** Độ cao đang nhảy. */
   air = 0;
+  /** Ngồi trên thuyền, ghế. */
+  sitting = false;
 
   constructor(public look: Look) {
     this.root.add(this.rig);
     this.build();
+  }
+
+  release() { this.rig.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material !== baked) (o.material as THREE.Material).dispose(); } }); }
+
+  /** Gộp các khối cùng một khớp thành một mesh: từ ~70 xuống ~10 lệnh vẽ mỗi nhân vật. */
+  private bake(joint: THREE.Object3D) {
+    const parts = joint.children.filter((c): c is THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial> => c instanceof THREE.Mesh && c.material instanceof THREE.MeshToonMaterial && c.children.length === 0);
+    if (!parts.length) return;
+    const geos = parts.map((m) => {
+      m.updateMatrix();
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(), n = g.attributes.position.count, col = new Float32Array(n * 3);
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      for (let i = 0; i < n; i++) m.material.color.toArray(col, i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      m.geometry.dispose(); m.material.dispose();
+      return g.applyMatrix4(m.matrix);
+    });
+    joint.remove(...parts);
+    const mesh = new THREE.Mesh(mergeGeometries(geos)!, baked);
+    mesh.castShadow = true;
+    geos.forEach((g) => g.dispose());
+    joint.add(mesh);
   }
 
   setLook(look: Look) { this.look = look; this.build(); }
@@ -54,7 +84,7 @@ export class Avatar {
   }
 
   private build() {
-    this.rig.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
+    this.release();
     this.rig.clear();
     this.torso = new THREE.Group(); this.head = new THREE.Group();
     this.arms = []; this.legs = []; this.lids = []; this.skirt = null;
@@ -105,11 +135,11 @@ export class Avatar {
       this.legs.push(leg);
     }
     if (L.outfit === 'yukata') {
-      this.skirt = this.mesh(this.rig, new THREE.LatheGeometry([V2(0.2, 0.46), V2(0.215, 0.3), V2(0.225, 0.12), V2(0.235, 0)], 18), cloth, 0, 0.12, 0, 1, 1, 0.9);
-      (this.skirt as THREE.Mesh).material = Object.assign(mat(L.color), { side: THREE.DoubleSide });
-      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.015), shade);
-      flap.position.set(0.06, 0.22, 0.225); flap.rotation.set(-0.07, 0.2, 0.05);
-      this.skirt.add(flap);
+      this.skirt = new THREE.Group();
+      this.skirt.position.y = 0.12;
+      this.rig.add(this.skirt);
+      this.mesh(this.skirt, new THREE.LatheGeometry([V2(0.2, 0.46), V2(0.215, 0.3), V2(0.225, 0.12), V2(0.235, 0)], 18), cloth);
+      this.mesh(this.skirt, new THREE.BoxGeometry(0.03, 0.42, 0.015), shade, 0.06, 0.22, 0.225).rotation.set(-0.07, 0.2, 0.05);
       for (let i = 0; i < 7; i++) { const a = i * 2.4, f = this.mesh(this.skirt, new THREE.CircleGeometry(0.032, 5), white, Math.sin(a) * 0.236, 0.06 + (i % 4) * 0.085, Math.cos(a) * 0.236); f.rotation.y = a; f.castShadow = false; }
     } else if (L.outfit === 'hakama') {
       for (const leg of this.legs) { const h = this.mesh(leg, new THREE.CylinderGeometry(0.12, 0.17, 0.42, 12, 1, true), accent, 0, -0.18, 0); (h.material as THREE.Material).side = THREE.DoubleSide; }
@@ -143,8 +173,7 @@ export class Avatar {
       eye.position.set(s * 0.098, -0.025, 0.232);
       eye.rotation.y = s * 0.36;
       this.mesh(eye, ball(0.036), dark, 0, 0, 0, 0.86, 1.32, 0.42);
-      const glint = this.mesh(eye, ball(0.0125), new THREE.MeshBasicMaterial({ color: '#fff' }), 0.012, 0.018, 0.014);
-      glint.castShadow = false;
+      this.mesh(eye, ball(0.0125), mat('#ffffff'), 0.012, 0.018, 0.014);
       this.head.add(eye);
       this.lids.push(eye);
       const brow = this.mesh(this.head, new THREE.CapsuleGeometry(0.0085, 0.05, 3, 6), hair, s * 0.1, 0.062, 0.236);
@@ -187,6 +216,8 @@ export class Avatar {
     }
     if (L.beard) { const b = this.mesh(this.head, new THREE.ConeGeometry(0.1, 0.24, 10), white, 0, -0.24, 0.15, 1.15, 1, 0.65); b.rotation.x = Math.PI - 0.15; for (const s of [-1, 1]) { const m = this.mesh(this.head, ball(0.04), white, s * 0.045, -0.085, 0.24, 1.3, 0.5, 0.6); m.rotation.z = s * -0.3; } }
     this.root.scale.setScalar(L.scale ?? 1);
+    for (const j of [this.torso, this.head, ...this.arms, ...this.legs, ...this.lids, this.rig]) this.bake(j);
+    if (this.skirt) this.bake(this.skirt);
   }
 
   /** Cúi chào kiểu Nhật (ojigi). */
@@ -217,6 +248,12 @@ export class Avatar {
     this.head.rotation.x = this.bow * 0.3 - run * 0.08;
     this.head.rotation.z = Math.sin(this.clock * 0.8) * 0.025;
     if (this.skirt) { this.skirt.rotation.x = s * 0.07 * k; this.skirt.scale.z = 0.9 + Math.abs(s) * 0.28 * k; }
+    if (this.sitting) {
+      for (const l of this.legs) l.rotation.x = -1.45;
+      this.arms[0].rotation.set(-0.7, 0, 0.12); this.arms[1].rotation.set(-0.7, 0, -0.12);
+      this.rig.position.y = -0.36;
+      if (this.skirt) { this.skirt.rotation.x = -1.2; this.skirt.position.set(0, 0.36, 0.12); }
+    } else if (this.skirt) this.skirt.position.set(0, 0.12, 0);
     const blink = this.clock % 3.7 < 0.11 ? 0.12 : 1;
     for (const e of this.lids) e.scale.y = blink;
   }

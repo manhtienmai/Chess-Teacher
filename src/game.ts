@@ -2,23 +2,23 @@ import * as THREE from 'three';
 import { Avatar, type HairStyle, type Look, type Outfit } from './characters/avatar';
 import { Sound } from './core/audio';
 import { Input } from './core/input';
-import { clamp, damp, lerp, turn } from './core/math';
-import { STAMPS, load, store, wipe, type SaveData } from './core/save';
-import { NPCS, type NpcSpec, type Talk } from './learning/dialogues';
-import { ruby } from './learning/japanese';
-import { WORDS, wordById } from './learning/words';
+import { clamp, damp, lerp } from './core/math';
+import { STAMPS, TOWN_STAMPS, load, loadAlbum, store, storeAlbum, wipe, type SaveData } from './core/save';
+import { CONTENT, WORDS, npcById, wordById } from './learning/content';
+import { plain, ruby } from './learning/japanese';
+import type { Flags, NpcSpec, Talk } from './learning/types';
+import { CameraRig } from './play/camera';
+import { Post } from './render/post';
+import { DETAIL_LAYER, quality } from './render/quality';
 import { $, Left, UI } from './ui/ui';
 import { DECOR, Garden, decorById, type DecorItem } from './world/garden';
-import { BRIDGE, GARDEN, SPAWN, areaAt, groundAt, inRect, onBridge } from './world/layout';
+import { shared } from './world/kit';
+import type { Region, Ride, Spot, Viewpoint } from './world/region';
+import { LINE, regionById, type RegionId } from './world/regions';
+import type Town from './world/regions/town';
+import { GARDEN } from './world/regions/town-layout';
+import { inRect } from './world/nature';
 import { PERIODS } from './world/sky';
-import { World, type Spot } from './world/world';
-
-const NPC_LOOKS: Record<string, { x: number; z: number; face: number; look: Look }> = {
-  hana: { x: 2.3, z: 46.6, face: 0, look: { skin: '#f9dcc4', hair: 'bun', hairColor: '#3a2420', outfit: 'yukata', color: '#f08fa9', accent: '#8b3f75' } },
-  kenji: { x: -3.1, z: 37.0, face: Math.PI / 2, look: { skin: '#e8bd96', hair: 'short', hairColor: '#231d22', outfit: 'hoodie', color: '#26355f', accent: '#3a3a44', hat: 'hachimaki', apron: '#f4efe4', scale: 1.1 } },
-  sora: { x: 20.2, z: 2.4, face: -1.2, look: { skin: '#f3cba5', hair: 'short', hairColor: '#3a2a22', outfit: 'hoodie', color: '#57b3a5', accent: '#4a5f94', hat: 'cap', scale: 0.8 } },
-  kannushi: { x: 3.0, z: -49.6, face: 0.3, look: { skin: '#ecc8a6', hair: 'short', hairColor: '#e9e6e0', outfit: 'hakama', color: '#fbf8f0', accent: '#7fb0c9', hat: 'eboshi', beard: true, scale: 1.05 } },
-};
 
 const CHOICES = {
   skin: ['#fbe0cb', '#f6d3b5', '#e3b48c', '#b98057', '#7d5238'],
@@ -29,61 +29,62 @@ const CHOICES = {
   outfit: [['yukata', 'Yukata'], ['hakama', 'Hakama'], ['hoodie', 'Hoodie']] as [Outfit, string][],
 };
 
-type Mode = 'title' | 'play' | 'talk' | 'card' | 'sheet';
+type Mode = 'title' | 'play' | 'talk' | 'card' | 'sheet' | 'trip' | 'film' | 'view' | 'ride';
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Game {
   private data: SaveData = load();
+  private album = loadAlbum();
   private sound = new Sound();
   private ui = new UI(this.data, this.sound);
   private renderer: THREE.WebGLRenderer;
-  private camera = new THREE.PerspectiveCamera(52, 1, 0.1, 1600);
-  private world: World;
-  private garden: Garden;
+  private post: Post;
+  private rig = new CameraRig();
+  private region!: Region;
+  private here: RegionId = 'town';
+  private garden: Garden | null = null;
   private player: Avatar;
-  private pos = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
+  private pos = new THREE.Vector3();
   private vy = 0;
-  private npcs = new Map<string, { spec: NpcSpec; av: Avatar; pos: THREE.Vector3; face: number }>();
+  private npcs = new Map<string, { spec: NpcSpec; av: Avatar; pos: THREE.Vector3; face: number; level: number }>();
   private input: Input;
   private mode: Mode = 'title';
-  private yaw = 0;
-  private pitch = 0.2;
-  private dist = 6.4;
-  private camPos = new THREE.Vector3();
-  private camAt = new THREE.Vector3();
   private talkTo: string | null = null;
   private near: Spot | null = null;
+  private view: Viewpoint | null = null;
+  private riding: { r: Ride; t: number; rest: THREE.Vector3; turn: number } | null = null;
   private areaId = '';
   private stepAcc = 0;
   private last = 0;
   private slow = 0;
-  private ratio: number;
+  private coarse = matchMedia('(pointer: coarse)').matches;
+  private ratio = Math.min(devicePixelRatio, this.coarse ? 1.5 : 2);
   private wasNight = false;
+  private wantPhoto = false;
+  private flags: Flags = {
+    flag: (k) => !!this.data.flags[k],
+    setFlag: (k, on = true) => { this.data.flags[k] = on; this.save(); },
+  };
 
   constructor() {
-    const coarse = matchMedia('(pointer: coarse)').matches;
     this.renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('view'), antialias: true, powerPreference: 'high-performance' });
-    this.ratio = Math.min(devicePixelRatio, coarse ? 1.6 : 2);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.world = new World(coarse);
-    this.garden = new Garden(this.world, this.data.decor);
+    this.post = new Post(this.renderer);
+    this.rig.camera.layers.enable(DETAIL_LAYER);
+    this.applyGraphics();
     this.player = new Avatar(this.data.look);
-    this.world.scene.add(this.player.root);
-    for (const spec of NPCS) {
-      const c = NPC_LOOKS[spec.id], av = new Avatar(c.look), p = new THREE.Vector3(c.x, groundAt(c.x, c.z), c.z);
-      av.root.position.copy(p);
-      av.facing = c.face;
-      this.world.scene.add(av.root);
-      this.world.addPost(c.x, c.z, 0.35);
-      this.world.spots.push({ id: spec.id, kind: 'npc', x: c.x, z: c.z, y: p.y + 1.95 * (c.look.scale ?? 1), r: 2.9 });
-      this.npcs.set(spec.id, { spec, av, pos: p, face: c.face });
-    }
     this.input = new Input($('view'), $('stick'), $('knob'));
     this.input.onKey = (k) => this.key(k);
-    this.world.fireworks.onBoom = () => this.sound.boom();
+    this.input.onTap = () => { if (this.mode === 'film') this.endFilm(); };
     addEventListener('resize', () => this.resize());
-    this.resize();
     this.bindHud();
+  }
+
+  /** Dựng thị trấn và mở màn hình chính. */
+  async open() {
+    await this.enter('town');
+    this.resize();
     this.buildCreator();
     this.refresh();
     this.enterTitle();
@@ -93,121 +94,281 @@ export class Game {
   run() {
     this.last = performance.now();
     this.renderer.setAnimationLoop((now) => {
-      const dt = Math.min(0.05, (now - this.last) / 1000);
-      this.adapt((now - this.last) / 1000);
+      const raw = (now - this.last) / 1000;
+      this.adapt(raw);
       this.last = now;
-      this.update(dt);
-      if (this.debug.draw) this.renderer.render(this.world.scene, this.camera);
+      this.update(Math.min(0.05, raw));
+      if (this.debug.draw) this.draw();
     });
   }
 
-  /** Máy yếu: giảm dần độ phân giải, sau cùng mới tắt bóng đổ. */
+  private draw() {
+    if (quality.post) this.post.render(this.region.scene, this.rig.camera);
+    else { this.renderer.setRenderTarget(null); this.renderer.render(this.region.scene, this.rig.camera); }
+    if (this.wantPhoto) { this.wantPhoto = false; this.developPhoto(); }
+  }
+
+  /** Máy yếu: giảm dần độ phân giải, rồi tới hiệu ứng. Chỉ chạy ở chế độ Tự động. */
   private adapt(raw: number) {
-    if (document.hidden || raw > 0.5) return;
-    this.slow = clamp(this.slow + (raw > 0.03 ? 1 : -0.6), 0, 90);
-    if (this.slow < 90) return;
+    if (document.hidden || raw > 0.5 || this.mode === 'trip' || this.data.settings.graphics !== 'auto' || this.debug.fixed) return;
+    this.slow = clamp(this.slow + (raw > 0.03 ? 1 : -0.6), 0, 80);
+    if (this.slow < 80) return;
     this.slow = 0;
-    if (this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.35); this.resize(); } else if (this.renderer.shadowMap.enabled) {
-      this.renderer.shadowMap.enabled = false;
-      this.world.sky.sun.castShadow = false;
-      this.world.scene.traverse((o) => { if (o instanceof THREE.Mesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: THREE.Material) => (m.needsUpdate = true)); });
-    }
+    if (this.ratio > 1.2) this.ratio = Math.max(1, this.ratio - 0.35);
+    else if (quality.tier > 0) quality.tier = (quality.tier - 1) as 0 | 1;
+    else if (this.ratio > 0.75) this.ratio = 0.75;
+    else return;
+    this.resize();
+  }
+
+  private applyGraphics() {
+    const g = this.data.settings.graphics;
+    quality.tier = g === 'high' ? 2 : g === 'low' ? 0 : this.coarse ? 1 : 2;
+    this.ratio = Math.min(devicePixelRatio, g === 'low' ? 1 : this.coarse && g !== 'high' ? 1.5 : 2);
+    this.resize();
   }
 
   private resize() {
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(innerWidth, innerHeight, false);
-    this.camera.aspect = innerWidth / innerHeight;
-    this.camera.fov = innerWidth < innerHeight ? 62 : 52;
-    this.camera.updateProjectionMatrix();
+    this.post.resize();
+    shared.pointScale.value = innerHeight * this.ratio;
+    this.rig.resize();
   }
 
   private update(dt: number) {
-    const w = this.world, free = this.mode === 'play';
-    w.sky.paused = !free;
+    const w = this.region, free = this.mode === 'play';
+    w.sky.paused = !free && this.mode !== 'ride';
     this.input.poll();
-    this.movePlayer(dt, free);
-    w.update(dt, this.pos);
-    this.garden.update(this.pos, this.player.facing);
+    if (this.riding) this.updateRide(dt); else this.movePlayer(dt, free);
+    this.garden?.update(this.pos, this.player.facing);
     for (const n of this.npcs.values()) {
-      const d = Math.hypot(this.pos.x - n.pos.x, this.pos.z - n.pos.z);
-      n.av.update(dt, 0, d < 7 && this.mode !== 'title' ? Math.atan2(this.pos.x - n.pos.x, this.pos.z - n.pos.z) : n.face);
+      const d = Math.hypot(this.pos.x - n.pos.x, this.pos.z - n.pos.z), aware = d < 7 && n.level === w.level && this.mode !== 'title' && !this.view;
+      n.av.root.visible = Math.hypot(this.rig.position.x - n.pos.x, this.rig.position.z - n.pos.z) < 130;
+      if (n.av.root.visible) n.av.update(dt, 0, aware ? Math.atan2(this.pos.x - n.pos.x, this.pos.z - n.pos.z) : n.face);
     }
     this.moveCamera(dt);
-    if (this.mode !== 'title') this.hud();
+    const s = this.view?.shadow ?? this.shadowHome, f = this.rig.forward();
+    w.sky.shadowRange = s;
+    const eye = this.rig.position, base = this.view || this.mode === 'film' ? eye : this.pos;
+    w.update(dt, this.pos, base.clone().addScaledVector(f, s * 0.62).setY(this.view ? w.height(eye.x, eye.z) : this.pos.y), eye);
+    if (this.mode === 'play') this.hud();
     const night = w.sky.period === 3;
     this.sound.night = w.sky.period >= 2;
-    if (night && !this.wasNight && this.data.finale && this.mode !== 'title') w.fireworks.start(16);
+    if (night && !this.wasNight && this.data.finale && this.here === 'town' && this.mode !== 'title') (w as Town).fireworks.start(16);
     this.wasNight = night;
   }
+  private shadowHome = 42;
 
   private movePlayer(dt: number, free: boolean) {
     const m = free ? this.input.move : { x: 0, y: 0 }, amount = Math.hypot(m.x, m.y);
-    const speed = amount * (this.input.run ? 7.2 : 3.7);
+    const speed = amount * (this.input.run ? 7.6 : 3.7), yaw = this.rig.yaw;
     let heading: number | undefined;
     if (amount > 0.05) {
-      const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-      const dx = m.x * c - m.y * s, dz = -m.x * s - m.y * c;
-      const to = new THREE.Vector3(this.pos.x + (dx / amount) * speed * dt, 0, this.pos.z + (dz / amount) * speed * dt);
-      this.world.resolve(this.pos, to);
+      const s = Math.sin(yaw), c = Math.cos(yaw), dx = m.x * c - m.y * s, dz = -m.x * s - m.y * c;
+      const to = { x: this.pos.x + (dx / amount) * speed * dt, z: this.pos.z + (dz / amount) * speed * dt };
+      this.region.resolve(this.pos, to);
       this.pos.x = to.x; this.pos.z = to.z;
       heading = Math.atan2(dx, dz);
-      this.yaw -= m.x * dt * 0.75;
+      if (!this.rig.firstPerson) this.rig.yaw -= m.x * dt * 0.75;
       this.stepAcc += speed * dt;
-      if (this.stepAcc > 1.5 && this.player.air < 0.05) { this.stepAcc = 0; this.sound.step(onBridge(this.pos.x, this.pos.z)); }
+      if (this.stepAcc > 1.5 && this.player.air < 0.05) { this.stepAcc = 0; this.sound.step(this.region.surface(this.pos.x, this.pos.z) === 'wood'); }
       if (this.data.started) $('keys').classList.add('gone');
     }
     if (this.talkTo) { const n = this.npcs.get(this.talkTo)!; heading = Math.atan2(n.pos.x - this.pos.x, n.pos.z - this.pos.z); }
-    const g = groundAt(this.pos.x, this.pos.z);
+    const g = this.region.ground(this.pos.x, this.pos.z);
     this.vy -= 17 * dt;
     this.player.air = Math.max(0, this.player.air + this.vy * dt);
     if (this.player.air === 0) this.vy = 0;
     this.pos.y = lerp(this.pos.y, g, damp(16, dt));
     this.player.root.position.set(this.pos.x, this.pos.y + this.player.air, this.pos.z);
+    this.player.root.visible = !this.view && this.mode !== 'film' && !(this.rig.firstPerson && this.mode === 'play');
     this.player.update(dt, speed, heading);
   }
 
   private moveCamera(dt: number) {
-    const look = this.input.takeLook();
-    const at = new THREE.Vector3(), from = new THREE.Vector3();
-    const wide = innerWidth > 760 && innerWidth > innerHeight;
-    if (this.mode === 'title') {
-      this.player.facing += look.x * 0.01;
-      // Nhân vật đứng trước phố và núi Phú Sĩ, lệch khỏi bảng tạo nhân vật
-      const side = wide ? clamp(1.15 * this.camera.aspect * 0.5, 0.6, 1.5) : 0;
-      from.set(this.pos.x - side * 0.9, this.pos.y + 1.3, this.pos.z + (wide ? 4.3 : 5.6));
-      at.set(this.pos.x - side * 1.05, this.pos.y + (wide ? 1.42 : 0.28), this.pos.z);
-    } else if (this.talkTo) {
-      const n = this.npcs.get(this.talkTo)!, mx = (this.pos.x + n.pos.x) / 2, mz = (this.pos.z + n.pos.z) / 2;
-      const a = Math.atan2(this.pos.x - n.pos.x, this.pos.z - n.pos.z);
-      const y = (this.pos.y + n.pos.y) / 2, d = wide ? 4.0 : 5.0;
-      // Chọn phía ít bị nhà che hơn
-      const org = new THREE.Vector3(mx, y + 1.3, mz);
-      const rooms = [0.95, -0.95].map((o) => { const dir = new THREE.Vector3(Math.sin(a + o), 0.12, Math.cos(a + o)); return { dir, room: this.world.cameraRoom(org, dir, d) }; });
-      const best = rooms[1].room > rooms[0].room + 0.4 ? rooms[1] : rooms[0];
-      from.copy(org).addScaledVector(best.dir, best.room);
-      at.set(mx, y + (wide ? 0.72 : 0.25), mz);
-      this.yaw = turn(this.yaw, Math.atan2(best.dir.x, best.dir.z), damp(3, dt));
-    } else {
-      this.yaw -= look.x * 0.0052;
-      this.pitch = clamp(this.pitch + look.y * 0.004, -0.6, 1.15);
-      this.dist = clamp(this.dist + look.zoom, 2.6, 13);
-      at.set(this.pos.x, this.pos.y + 1.45, this.pos.z);
-      const c = Math.cos(this.pitch), dir = new THREE.Vector3(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c);
-      from.copy(at).addScaledVector(dir, this.world.cameraRoom(at, dir, this.dist));
-      from.y = Math.max(from.y, groundAt(from.x, from.z) + 0.35);
-      if (this.pitch < 0) at.y -= this.pitch * this.dist * 1.1; // camera đã chạm đất: ngước nhìn trời thay vì hạ thấp thêm
+    const look = this.input.takeLook(), r = this.rig;
+    if (this.mode === 'title') { this.player.facing += look.x * 0.01; r.updateTitle(dt, this.pos); return; }
+    if (this.mode === 'film') { r.updateFilm(dt); if (r.filmDone) this.endFilm(); return; }
+    if (this.view) { r.updateView(dt, look); return; }
+    if (this.talkTo) { r.updateTalk(dt, this.region, this.pos, this.npcs.get(this.talkTo)!.pos); return; }
+    r.orbit(look, 0.6, this.region.level ? 7 : 14);
+    if (this.riding) r.updateFollow(dt, this.region, this.pos, Infinity, 30);
+    else r.updateFollow(dt, this.region, this.pos, Infinity, this.mode === 'play' ? 14 : 3.6);
+  }
+
+  // ——— Vùng đất ———
+  /** Dỡ vùng cũ, dựng vùng mới và đặt người chơi vào ga. */
+  private async enter(id: RegionId) {
+    const { default: Build } = await regionById[id].load();
+    this.region?.scene.remove(this.player.root);
+    for (const n of this.npcs.values()) n.av.release();
+    this.npcs.clear();
+    this.garden = null;
+    this.region?.dispose();
+    const w = this.region = new Build(this.coarse && this.data.settings.graphics !== 'high');
+    this.here = id;
+    this.shadowHome = w.sky.shadowRange;
+    w.scene.add(this.player.root);
+    if (id === 'town') this.garden = new Garden(w, this.data.decor);
+    for (const c of w.npcs) {
+      const spec = npcById.get(c.id);
+      if (!spec) { console.warn('NPC chưa có lời thoại:', c.id); continue; }
+      const keep = w.level;
+      w.level = c.level ?? 0;
+      const av = new Avatar(c.look), p = new THREE.Vector3(c.x, w.ground(c.x, c.z), c.z);
+      w.level = keep;
+      av.root.position.copy(p);
+      av.facing = c.face;
+      w.scene.add(av.root);
+      w.addPost(c.x, c.z, 0.35, c.level ?? 0);
+      w.spots.push({ id: c.id, kind: 'npc', x: c.x, z: c.z, y: p.y + 1.95 * (c.look.scale ?? 1), r: 2.9, level: c.level });
+      this.npcs.set(c.id, { spec, av, pos: p, face: c.face, level: c.level ?? 0 });
     }
-    const k = damp(this.mode === 'play' ? 14 : 3.6, dt);
-    if (this.camPos.lengthSq() === 0) { this.camPos.copy(from); this.camAt.copy(at); }
-    this.camPos.lerp(from, k);
-    this.camAt.lerp(at, k);
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.camAt);
+    w.sky.snap(w.arrival);
+    this.place(w.spawn);
+    this.areaId = '';
+    this.near = null;
+    this.sound.ambience(w.ambience);
+    this.markWords();
+  }
+
+  private place(p: { x: number; z: number; yaw: number; level?: number }) {
+    this.region.level = p.level ?? 0;
+    this.region.onLevel(this.region.level);
+    this.pos.set(p.x, this.region.ground(p.x, p.z), p.z);
+    this.player.facing = p.yaw + Math.PI;
+    this.rig.yaw = p.yaw;
+    this.rig.pitch = 0.16;
+    this.rig.cut();
+  }
+
+  private async travel(id: RegionId) {
+    if (this.mode !== 'play' || id === this.here) return;
+    const to = regionById[id], t0 = performance.now(), period = this.region.sky.period;
+    this.setMode('trip');
+    this.ui.trip(to, period);
+    this.sound.rail(4.2);
+    await wait(500); // để màn hình tàu kịp hiện trước khi máy bận dựng cảnh
+    await this.enter(id);
+    this.data.region = id;
+    const first = !this.data.visited.includes(id);
+    if (first) this.data.visited.push(id);
+    this.save();
+    this.renderer.compile(this.region.scene, this.rig.camera);
+    await wait(Math.max(200, 4400 - (performance.now() - t0)));
+    this.ui.arrive();
+    this.refresh();
+    if (first && this.region.intro.length > 1) this.startFilm(); else this.setMode('play');
+  }
+
+  private startFilm() {
+    this.setMode('film');
+    this.region.setMarkers(false);
+    this.rig.play(this.region.intro);
+    this.ui.filmCard(regionById[this.here], () => this.endFilm());
+  }
+  private endFilm() {
+    if (this.mode !== 'film') return;
+    this.rig.stopFilm();
+    this.ui.endFilm();
+    this.region.setMarkers(true);
+    this.setMode('play');
+  }
+
+  private openLine() {
+    this.openSheet(() => this.ui.lineMap(this.here, (r) => {
+      const w = CONTENT[r.id].words, n = w.filter((x) => x.id in this.data.words).length, mark = STAMPS.filter((s) => s.region === r.id), got = mark.filter((s) => this.data.stamps.includes(s.id)).length;
+      return `${n}/${w.length} từ, ${got}/${mark.length} con dấu`;
+    }, (id) => void this.travel(id)));
+  }
+
+  // ——— Ngắm cảnh, chụp ảnh ———
+  private openView(v: Viewpoint) {
+    this.view = v;
+    this.setMode('view');
+    this.region.setMarkers(false);
+    this.rig.open(v);
+    this.ui.viewBar(v, this.region.sky.period, { time: (p) => this.region.sky.setPeriod(p), photo: () => { this.wantPhoto = true; }, close: () => this.closeView() });
+    if (!this.data.views.includes(v.id)) { this.data.views.push(v.id); this.earn(8); this.sound.discover(); }
+  }
+  private closeView() {
+    if (!this.view) return false;
+    this.view = null;
+    this.rig.close();
+    this.ui.endScene();
+    this.region.setMarkers(true);
+    this.setMode('play');
+    return true;
+  }
+  /** Lấy ngay khung hình vừa vẽ, thu nhỏ thành bưu ảnh 16:10. */
+  private developPhoto() {
+    const src = this.renderer.domElement, c = document.createElement('canvas'), w = 560, h = 350;
+    c.width = w; c.height = h;
+    const k = Math.max(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k;
+    c.getContext('2d')!.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    this.sound.shutter();
+    this.ui.flash();
+    if (!this.view) return;
+    this.album[this.view.id] = c.toDataURL('image/jpeg', 0.82);
+    this.data.flags[`photo:${this.view.id}`] = true;
+    storeAlbum(this.album);
+    this.save();
+    this.ui.toast('Đã cất bưu ảnh vào sổ kỷ niệm (nút 印).');
+  }
+
+  // ——— Thuyền, cáp treo ———
+  private startRide(r: Ride) {
+    this.riding = { r, t: 0, rest: r.object.position.clone(), turn: r.object.rotation.y };
+    this.player.sitting = true;
+    this.setMode('ride');
+    this.ui.rideBar(r, () => this.endRide());
+    this.rig.dist = r.dist ?? 6;
+    this.rig.pitch = 0.14;
+  }
+  private updateRide(dt: number) {
+    const s = this.riding!, { r } = s;
+    s.t += dt;
+    const u = clamp(s.t / r.seconds, 0, 1), e = clamp(u + Math.sin(u * Math.PI * 2) * -0.06, 0, 1);
+    const p = r.curve.getPointAt(e), g = r.curve.getTangentAt(e);
+    r.object.position.copy(p);
+    r.object.rotation.y = Math.atan2(g.x, g.z);
+    r.object.updateMatrixWorld();
+    this.pos.copy(r.object.localToWorld(new THREE.Vector3(...r.seat)));
+    this.player.root.position.copy(this.pos);
+    this.player.root.visible = !this.rig.firstPerson;
+    this.player.update(dt, 0, r.object.rotation.y);
+    if (u >= 1) this.endRide();
+  }
+  private endRide() {
+    const s = this.riding;
+    if (!s) return false;
+    this.riding = null;
+    this.player.sitting = false;
+    s.r.object.position.copy(s.rest);
+    s.r.object.rotation.y = s.turn;
+    this.ui.endScene();
+    this.place(s.r.end);
+    this.setMode('play');
+    return true;
+  }
+
+  private async goGate(id: string) {
+    const g = this.region.gates.get(id)!;
+    if (g.say) {
+      this.setMode('trip');
+      this.sound.chime();
+      this.ui.gateScreen(g);
+      await wait((g.seconds ?? 3.4) * 1000);
+    }
+    this.place(g.to);
+    this.areaId = '';
+    if (g.say) { this.sound.chime(); this.ui.arrive(); this.setMode('play'); }
   }
 
   // ——— Màn hình chính ———
   private enterTitle() {
+    this.mode = 'title';
     $('title').hidden = false;
     $('hud').hidden = true;
     this.player.facing = 0.12;
@@ -244,13 +405,15 @@ export class Game {
       this.player.doWave();
       draw();
     });
-    $('creator').addEventListener('submit', (e) => { e.preventDefault(); this.start(); });
+    $('creator').addEventListener('submit', (e) => { e.preventDefault(); void this.start(); });
   }
 
-  private start() {
+  private async start() {
+    if (this.mode !== 'title') return;
     this.data.name = $<HTMLInputElement>('f-name').value.trim() || this.data.name || 'Tabi';
-    const first = !this.data.started;
+    const first = !this.data.started, back = this.data.region;
     this.data.started = true;
+    if (!this.data.visited.includes('town')) this.data.visited.push('town');
     this.save();
     this.sound.music = this.data.settings.music;
     this.sound.voice = this.data.settings.voice;
@@ -259,27 +422,37 @@ export class Game {
     $('title').hidden = true;
     $('hud').hidden = false;
     this.player.doWave();
-    this.mode = 'play';
-    this.wasNight = this.world.sky.period === 3;
+    this.setMode('play');
+    this.wasNight = this.region.sky.period === 3;
+    if (back !== 'town' && regionById[back]) { await this.travel(back); return; }
     if (first) this.ui.toast('Hana đang đợi bạn trước nhà ga. Đi theo mũi tên nhé.', 5000);
   }
 
   // ——— HUD ———
   private bindHud() {
     $('btn-time').addEventListener('click', () => this.nextTime());
+    $('btn-travel').addEventListener('click', () => this.openLine());
     $('btn-words').addEventListener('click', () => this.openNotebook());
-    $('btn-stamps').addEventListener('click', () => this.openSheet(() => this.ui.stampBook()));
+    $('btn-stamps').addEventListener('click', () => this.openStamps());
     $('btn-settings').addEventListener('click', () => this.openSettings());
     $('btn-jump').addEventListener('click', () => this.jump());
-    $('quest').addEventListener('click', () => this.openSheet(() => this.ui.stampBook()));
+    $('quest').addEventListener('click', () => this.openStamps());
     $('label').addEventListener('click', () => void this.interact());
     $('btn-garden').addEventListener('click', () => this.openShop());
   }
 
   private key(code: string) {
-    if (this.mode === 'title') return;
+    if (this.mode === 'title' || this.mode === 'trip') return;
+    if (this.mode === 'film') { if (['Escape', 'KeyE', 'Space', 'Enter'].includes(code)) this.endFilm(); return; }
+    if (this.mode === 'view') {
+      if (code === 'Escape' || code === 'KeyE') this.closeView();
+      else if (code === 'KeyP' || code === 'Enter') this.wantPhoto = true;
+      else if (code === 'KeyT') { const p = (this.region.sky.period + 1) % 4; document.querySelector<HTMLButtonElement>(`#scene [data-p="${p}"]`)?.click(); }
+      return;
+    }
+    if (this.mode === 'ride') { if (code === 'Escape' || code === 'KeyE') this.endRide(); return; }
     if (code === 'Escape') {
-      if (this.garden.placing) { this.garden.cancel(); this.placer(); return; }
+      if (this.garden?.placing) { this.garden.cancel(); this.placer(); return; }
       if (!this.ui.closeSheet()) this.ui.quitTalk();
       return;
     }
@@ -292,23 +465,23 @@ export class Game {
     if (this.mode !== 'play') return;
     if (code === 'KeyE') void this.interact();
     else if (code === 'Space') this.jump();
-    else if (code === 'KeyR') this.garden.rotate();
+    else if (code === 'KeyR') this.garden?.rotate();
     else if (code === 'KeyG') { if (this.inGarden) this.openShop(); }
     else if (code === 'KeyT') this.nextTime();
+    else if (code === 'KeyV') this.openLine();
     else if (code === 'KeyB') this.openNotebook();
-    else if (code === 'KeyM') this.openSheet(() => this.ui.stampBook());
+    else if (code === 'KeyM') this.openStamps();
     else if (code === 'KeyO') this.openSettings();
   }
 
   private jump() { if (this.mode === 'play' && this.player.air === 0) { this.vy = 6; this.player.air = 0.01; } }
 
   private nextTime() {
-    const p = (this.world.sky.period + 1) % 4;
-    this.world.sky.setPeriod(p);
+    const p = (this.region.sky.period + 1) % 4;
+    this.region.sky.setPeriod(p);
     const n = PERIODS[p];
     this.ui.toast(`${n.ja} (${n.kana}, ${n.romaji}): ${n.vi}`);
     this.sound.speak(n.ja);
-    this.refresh();
   }
 
   private shownPeriod = -1;
@@ -316,39 +489,46 @@ export class Game {
   private refresh() {
     $('petals').querySelector('b')!.textContent = String(this.data.petals);
     $('btn-words').querySelector('small')!.textContent = `${Object.keys(this.data.words).length}/${WORDS.length} từ`;
-    $('btn-stamps').querySelector('small')!.textContent = `${this.data.stamps.length}/4 dấu`;
-    this.world.setUndiscovered(WORDS.filter((w) => !(w.id in this.data.words)).map((w) => w.id));
+    $('btn-stamps').querySelector('small')!.textContent = `${this.data.stamps.length}/${STAMPS.length} dấu`;
+    this.markWords();
   }
+  private markWords() { this.region?.setUndiscovered(CONTENT[this.here].words.filter((w) => !(w.id in this.data.words)).map((w) => w.id)); }
+
+  private hasStamp = (id: SaveData['stamps'][number]) => this.data.stamps.includes(id);
 
   private goal(): { text: string; x?: number; z?: number } {
-    if (this.data.stamps.includes('ike') && this.data.stamps.includes('men') && !this.data.stamps.includes('sha') && this.data.bell !== 'none')
-      return this.data.bell === 'asked' ? { text: 'Làm theo lời thầy: 鈴を鳴らしてください' } : { text: 'Quay lại gặp thầy coi đền', x: 3, z: -49.6 };
-    const next = STAMPS.find((s) => !this.data.stamps.includes(s.id));
-    if (next) {
-      const n = this.npcs.get(next.npc)!;
-      return { text: { hana: 'Gặp Hana trước nhà ga', kenji: 'Gọi món ở quán ラーメン', sora: 'Tìm cậu bé Sora bên ao', kannushi: 'Viếng ngôi đền trên đồi' }[next.npc]!, x: n.pos.x, z: n.pos.z };
+    const at = (id: string) => { const n = this.npcs.get(id); return n && n.level === this.region.level ? { x: n.pos.x, z: n.pos.z } : {}; };
+    const c = CONTENT[this.here], own = c.goal?.({ ...this.flags, hasStamp: this.hasStamp });
+    if (own) return { text: own.text, ...(own.npc ? at(own.npc) : {}) };
+    for (const s of STAMPS.filter((x) => x.region === this.here && !this.hasStamp(x.id))) {
+      const n = c.npcs.find((x) => x.stamp === s.id);
+      if (n) return { text: n.goal ?? `Trò chuyện với ${n.vi}`, ...at(n.id) };
     }
-    if (!this.data.decor.length) return { text: 'Trang trí khu vườn của bạn', x: (GARDEN.x0 + GARDEN.x1) / 2, z: GARDEN.z0 };
-    const left = this.world.spots.filter((s) => s.kind === 'word' && !(s.id in this.data.words));
-    if (!left.length) return { text: 'Bạn đã khám phá hết thị trấn' };
-    left.sort((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) - Math.hypot(b.x - this.pos.x, b.z - this.pos.z));
-    return { text: 'Từ mới gần nhất', x: left[0].x, z: left[0].z };
+    if (this.here === 'town' && !this.data.decor.length) return { text: 'Trang trí khu vườn của bạn', x: (GARDEN.x0 + GARDEN.x1) / 2, z: GARDEN.z0 };
+    const nearest = (kind: Spot['kind'], done: (id: string) => boolean) => this.region.spots.filter((s) => s.kind === kind && (s.level ?? 0) === this.region.level && !done(s.id))
+      .sort((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) - Math.hypot(b.x - this.pos.x, b.z - this.pos.z))[0];
+    const v = nearest('view', (id) => this.data.views.includes(id));
+    if (v) return { text: 'Điểm ngắm cảnh gần nhất', x: v.x, z: v.z };
+    const w = nearest('word', (id) => id in this.data.words);
+    if (w) return { text: 'Từ mới gần nhất', x: w.x, z: w.z };
+    const next = LINE.find((r) => !this.data.visited.includes(r.id));
+    return { text: next ? `Đi tàu tới ${next.vi}` : 'Bạn đã khám phá hết nơi này' };
   }
 
   private hud() {
-    const a = areaAt(this.pos.x, this.pos.z);
+    const a = this.region.area(this.pos.x, this.pos.z);
     if (a.id !== this.areaId) {
       this.areaId = a.id;
       $('where-ja').textContent = a.ja; $('where-romaji').textContent = `${a.kana} · ${a.romaji}`; $('where-vi').textContent = a.vi;
       $('where').classList.remove('swap'); void $('where').offsetWidth; $('where').classList.add('swap');
     }
-    const p = this.world.sky.period;
+    const p = this.region.sky.period;
     if (p !== this.shownPeriod) { this.shownPeriod = p; $('btn-time').querySelector('b')!.textContent = PERIODS[p].ja; $('btn-time').querySelector('small')!.textContent = PERIODS[p].vi; }
 
     const g = this.goal();
     if ($('quest-text').textContent !== g.text) $('quest-text').textContent = g.text;
     if (g.x !== undefined) {
-      const dx = g.x - this.pos.x, dz = g.z! - this.pos.z, ang = Math.atan2(dx, -dz) + this.yaw;
+      const dx = g.x - this.pos.x, dz = g.z! - this.pos.z, ang = Math.atan2(dx, -dz) + this.rig.yaw;
       $('quest-arrow').style.transform = `rotate(${ang}rad)`;
       const t = `${Math.round(Math.hypot(dx, dz))} m`;
       if ($('quest-dist').textContent !== t) $('quest-dist').textContent = t;
@@ -356,10 +536,10 @@ export class Game {
     } else { $('quest-dist').textContent = ''; $('quest-arrow').style.display = 'none'; }
 
     // Nhãn nổi trên vật ở gần
-    const free = this.mode === 'play' && !this.garden.placing;
-    $('btn-garden').hidden = !(free && this.inGarden);
-    const decor = free ? this.garden.nearest(this.pos) : null;
-    let spot = free ? this.world.nearest(this.pos) : null;
+    const placing = !!this.garden?.placing;
+    $('btn-garden').hidden = placing || !this.inGarden;
+    const decor = placing ? null : this.garden?.nearest(this.pos) ?? null;
+    let spot = placing ? null : this.region.nearest(this.pos);
     if (decor && (!spot || spot.kind === 'garden')) spot = { id: `decor:${decor.type}`, kind: 'garden', x: decor.x, y: 1.9, z: decor.z, r: 1.7 };
     const el = $('label');
     if (spot?.id !== this.near?.id || !!spot === el.hidden) {
@@ -368,7 +548,7 @@ export class Game {
     }
     this.near = spot;
     if (spot) {
-      const v = new THREE.Vector3(spot.x, spot.y + 0.15, spot.z).project(this.camera), w = el.offsetWidth, h = el.offsetHeight;
+      const v = new THREE.Vector3(spot.x, spot.y + 0.15, spot.z).project(this.rig.camera), w = el.offsetWidth, h = el.offsetHeight;
       const behind = v.z > 1;
       const x = clamp(((v.x * (behind ? -1 : 1) + 1) / 2) * innerWidth, w / 2 + 12, innerWidth - w / 2 - 12);
       const y = clamp(((1 - v.y) / 2) * innerHeight, h + 90, innerHeight - 90);
@@ -377,14 +557,22 @@ export class Game {
   }
 
   private labelFor(s: Spot): string {
-    const key = '<kbd>E</kbd>';
-    if (s.kind === 'npc') { const n = this.npcs.get(s.id)!.spec; return `<span lang="ja">${ruby(n.ja)}</span><small>${key}Trò chuyện</small>`; }
-    if (s.id === 'garden') return `<span lang="ja">わたしの庭</span><small>${key}Trang trí vườn</small>`;
-    if (s.id.startsWith('decor:')) return `<span lang="ja">${ruby(decorById.get(s.id.slice(6))!.ja)}</span><small>${key}Xem hoặc cất đi</small>`;
-    return s.id in this.data.words ? `<span lang="ja">${ruby(wordById.get(s.id)!.ja)}</span><small>${key}Nghe lại</small>` : `？<small>${key}Đây là gì?</small>`;
+    const key = '<kbd>E</kbd>', two = (ja: string, vi: string) => `<span lang="ja">${ruby(ja)}</span><small>${key}${vi}</small>`;
+    if (s.kind === 'npc') return two(this.npcs.get(s.id)!.spec.ja, 'Trò chuyện');
+    if (s.kind === 'view') return `<span class="zekkei" lang="ja">絶景</span>${this.region.views.find((v) => v.id === s.id)!.vi}<small>${key}Ngắm cảnh</small>`;
+    if (s.kind === 'gate') { const g = this.region.gates.get(s.id)!; return two(g.ja, g.vi); }
+    if (s.kind === 'ride') { const g = this.region.rides.get(s.id)!; return two(g.ja, g.vi); }
+    if (s.kind === 'travel') return two('{電車|でんしゃ}に {乗|の}る', 'Đi tàu tới nơi khác');
+    if (s.id === 'garden') return two('わたしの庭', 'Trang trí vườn');
+    if (s.id.startsWith('decor:')) return two(decorById.get(s.id.slice(6))!.ja, 'Xem hoặc cất đi');
+    return s.id in this.data.words ? two(wordById.get(s.id)!.ja, 'Nghe lại') : `？<small>${key}Đây là gì?</small>`;
   }
 
-  private setMode(m: Mode) { this.mode = m; document.body.classList.toggle('busy', m !== 'play'); }
+  private setMode(m: Mode) {
+    this.mode = m;
+    document.body.classList.toggle('busy', m !== 'play');
+    document.body.classList.toggle('scenic', m === 'view' || m === 'film' || m === 'ride' || m === 'trip');
+  }
   private save() { store(this.data); }
   private earn(n: number) {
     if (n <= 0) return;
@@ -398,50 +586,51 @@ export class Game {
   // ——— Tương tác ———
   private async interact() {
     if (this.mode !== 'play') return;
-    if (this.garden.placing) { this.placeDecor(); return; }
+    if (this.garden?.placing) { this.placeDecor(); return; }
     const s = this.near;
     if (!s) return;
-    if (s.kind === 'npc') { await this.talk(s.id); return; }
-    if (s.id === 'garden') { this.openShop(); return; }
-    if (s.id.startsWith('decor:')) { await this.decorCard(); return; }
-    await this.inspect(s);
+    switch (s.kind) {
+      case 'npc': await this.talk(s.id); return;
+      case 'view': this.openView(this.region.views.find((v) => v.id === s.id)!); return;
+      case 'gate': await this.goGate(s.id); return;
+      case 'ride': this.startRide(this.region.rides.get(s.id)!); return;
+      case 'travel': this.openLine(); return;
+      case 'garden': if (s.id === 'garden') this.openShop(); else await this.decorCard(); return;
+      case 'word': await this.inspect(s); return;
+    }
   }
 
   private async inspect(s: Spot) {
-    const w = wordById.get(s.id)!, isNew = !(s.id in this.data.words);
-    if (s.id === 'suzu') { this.world.ringBell(); this.sound.bell(); }
-    if (s.id === 'neko') this.sound.meow();
+    const w = wordById.get(s.id);
+    if (!w) { console.warn('Từ chưa có trong nội dung học:', s.id); return; }
+    const cue = this.region.inspect(s.id);
+    if (cue) this.sound.cue(cue);
     let gain = '';
-    if (isNew) { this.data.words[s.id] = 0; this.sound.discover(); this.earn(5); gain = 'Từ mới! +5 cánh hoa'; }
+    if (!(s.id in this.data.words)) { this.data.words[s.id] = 0; this.sound.discover(); this.earn(5); gain = 'Từ mới! +5 cánh hoa'; }
     this.setMode('card');
     this.ui.pitch = 1;
     await this.ui.wordCard(w, gain);
     this.setMode('play');
-    if (this.data.bell === 'asked' && this.pos.z < -38) {
-      if (s.id === 'suzu') { this.data.bell = 'rung'; this.save(); this.player.doBow(); this.ui.toast('Bạn đã hiểu lời thầy! Quay lại gặp thầy nhé.', 4000); } else this.ui.toast(`Thầy nhờ 鈴, còn đây là ${w.vi}. Thử tìm vật khác xem.`, 3600);
-    }
+    const note = CONTENT[this.here].afterInspect?.(w, this.flags);
+    if (note) this.ui.toast(note, 4000);
   }
 
   private async talk(id: string) {
-    const n = this.npcs.get(id)!, data = this.data, ui = this.ui;
+    const n = this.npcs.get(id)!, data = this.data, ui = this.ui, self = this;
     this.setMode('talk');
     this.talkTo = id;
     const reward = (wrong: number) => this.earn(wrong === 0 ? 3 : 1);
-    const say = async (l: { ja: string; romaji: string; vi: string }, o?: { hideVi?: boolean }) => { ui.pitch = n.spec.pitch; await ui.say(n.spec.ja, l, !!o?.hideVi); };
-    const self = this;
     const t: Talk = {
-      say,
+      ...this.flags,
+      say: async (l, o) => { ui.pitch = n.spec.pitch; await ui.say(n.spec.ja, l, !!o?.hideVi); },
       choose: async (p, o) => { ui.pitch = 1; reward(await ui.choose(p, o)); },
-      arrange: async (p, tiles, r) => { ui.pitch = 1; reward(await ui.arrange(p, tiles, r)); },
+      arrange: async (p, tiles, r, hint) => { ui.pitch = 1; reward(await ui.arrange(p, tiles, r, hint)); },
       explain: (vi) => ui.explain(vi),
       stamp: async (sid) => { if (data.stamps.includes(sid)) return; data.stamps.push(sid); this.sound.stamp(); this.earn(15); await ui.stampFx(sid); },
       bow: () => { this.player.doBow(); n.av.doBow(); },
-      hasStamp: (sid) => data.stamps.includes(sid),
+      hasStamp: this.hasStamp,
       player: data.name,
-      get period() { return self.world.sky.period; },
-      koi: this.world.koiCount,
-      get bell() { return data.bell; },
-      set bell(v) { data.bell = v; self.save(); },
+      get period() { return self.region.sky.period; },
     };
     try {
       await n.spec.talk(t);
@@ -454,53 +643,69 @@ export class Game {
       this.setMode('play');
       this.save();
     }
-    if (data.stamps.length === 4 && !data.finale) await this.finale();
+    if (!data.finale && TOWN_STAMPS.every(this.hasStamp)) await this.finale();
   }
 
-  /** Đủ bốn con dấu: đêm xuống và pháo hoa nở trên đền. */
+  /** Đủ bốn con dấu của thị trấn: đêm xuống và pháo hoa nở trên đền. */
   private async finale() {
+    if (this.here !== 'town') return;
     this.data.finale = true;
     this.save();
-    this.ui.toast('Đủ 4 con dấu! Hãy nhìn về phía núi Phú Sĩ…', 5000);
-    this.world.sky.setPeriod(3);
+    this.ui.toast('Đủ 4 con dấu của thị trấn! Hãy nhìn về phía núi Phú Sĩ…', 5000);
+    this.region.sky.setPeriod(3);
     this.wasNight = true;
-    this.yaw = turn(this.yaw, 0, 1);
-    this.pitch = -0.28;
-    this.world.fireworks.start(30);
-    await new Promise((r) => setTimeout(r, 9000));
-    if (this.mode !== 'play') return;
-    if (!('hanabi' in this.data.words)) {
-      this.data.words.hanabi = 0;
-      this.sound.discover();
-      this.earn(20);
-      this.setMode('card');
-      await this.ui.wordCard(wordById.get('hanabi')!, 'Từ mới! +20 cánh hoa');
-      this.setMode('play');
-      this.ui.toast('Từ nay đêm nào cũng có pháo hoa. Khu vườn của bạn đang chờ được trang trí.', 6000);
-    }
+    this.rig.yaw = 0;
+    this.rig.pitch = -0.28;
+    (this.region as Town).fireworks.start(30);
+    await wait(9000);
+    if (this.mode !== 'play' || 'hanabi' in this.data.words) return;
+    this.data.words.hanabi = 0;
+    this.sound.discover();
+    this.earn(20);
+    this.setMode('card');
+    await this.ui.wordCard(wordById.get('hanabi')!, 'Từ mới! +20 cánh hoa');
+    this.setMode('play');
+    this.ui.toast('Từ nay đêm nào cũng có pháo hoa. Hãy ra ga và đi tàu khám phá những danh thắng khác.', 6000);
   }
 
   // ——— Bảng bên ———
   private openSheet(open: () => Promise<void>) {
     if (this.mode !== 'play') return;
-    this.garden.cancel(); this.placer();
+    this.garden?.cancel(); this.placer();
     this.setMode('sheet');
-    void open().then(() => this.setMode('play'));
+    void open().then(() => { if (this.mode === 'sheet') this.setMode('play'); });
   }
   private openNotebook() {
-    const hints = new Map(this.world.spots.filter((s) => s.kind === 'word').map((s) => [s.id, areaAt(s.x, s.z).vi]));
-    this.openSheet(() => this.ui.notebook(hints, () => this.ui.review((id, ok) => {
+    const hints = new Map(this.region.spots.filter((s) => s.kind === 'word').map((s) => {
+      const keep = this.region.level;
+      this.region.level = s.level ?? 0;
+      const a = this.region.area(s.x, s.z).vi;
+      this.region.level = keep;
+      return [s.id, a];
+    }));
+    if (this.here === 'town') hints.set('hanabi', 'gom đủ 4 con dấu của thị trấn');
+    this.openSheet(() => this.ui.notebook(this.here, hints, () => this.ui.review((id, ok) => {
       this.data.words[id] = clamp(this.data.words[id] + (ok ? 1 : -1), 0, 3);
       if (ok) this.earn(2); else this.save();
     })));
   }
+  private openStamps() {
+    for (const v of this.region.views) this.viewNames[v.id] = v.vi;
+    this.openSheet(() => this.ui.stampBook(this.album, this.viewNames));
+  }
+  private viewNames: Record<string, string> = {};
   private openSettings() {
-    this.openSheet(() => this.ui.settings(() => { this.sound.music = this.data.settings.music; this.sound.voice = this.data.settings.voice; this.save(); }, () => { wipe(); location.reload(); }));
+    const before = this.data.settings.graphics;
+    this.openSheet(() => this.ui.settings(() => {
+      this.sound.music = this.data.settings.music; this.sound.voice = this.data.settings.voice;
+      if (this.data.settings.graphics !== before || quality.tier === 0) this.applyGraphics();
+      this.save();
+    }, () => { wipe(); location.reload(); }));
   }
 
   // ——— Vườn ———
-  private get inGarden() { return inRect(GARDEN, this.pos.x, this.pos.z); }
-  private openShop() { this.openSheet(() => this.ui.shop(DECOR, (d) => { this.ui.closeSheet(); this.garden.start(d); this.placer(d); })); }
+  private get inGarden() { return this.here === 'town' && inRect(GARDEN, this.pos.x, this.pos.z); }
+  private openShop() { this.openSheet(() => this.ui.shop(DECOR, (d) => { this.ui.closeSheet(); this.garden?.start(d); this.placer(d); })); }
 
   private placer(d?: DecorItem) {
     const box = $('placer');
@@ -508,11 +713,11 @@ export class Game {
     if (!d) return;
     box.innerHTML = `<span><span lang="ja">${ruby(d.ja)}</span> ${d.vi}</span><button class="primary" type="button" data-a="ok">Đặt (E)</button><button class="plain" type="button" data-a="turn">Xoay (R)</button><button class="plain" type="button" data-a="no">Thôi (Esc)</button>`;
     box.querySelector('[data-a=ok]')!.addEventListener('click', () => this.placeDecor());
-    box.querySelector('[data-a=turn]')!.addEventListener('click', () => this.garden.rotate());
-    box.querySelector('[data-a=no]')!.addEventListener('click', () => { this.garden.cancel(); this.placer(); });
+    box.querySelector('[data-a=turn]')!.addEventListener('click', () => this.garden?.rotate());
+    box.querySelector('[data-a=no]')!.addEventListener('click', () => { this.garden?.cancel(); this.placer(); });
   }
   private placeDecor() {
-    const d = this.garden.confirm();
+    const d = this.garden?.confirm();
     if (!d) { this.sound.bad(); this.ui.toast(inRect(GARDEN, this.pos.x, this.pos.z, 1) ? 'Chỗ này vướng rồi, nhích sang một chút.' : 'Hãy đặt bên trong hàng rào khu vườn.'); return; }
     this.data.petals -= d.cost;
     this.sound.stamp();
@@ -523,26 +728,47 @@ export class Game {
     this.save();
   }
   private async decorCard() {
-    const d = this.garden.nearest(this.pos);
+    const d = this.garden?.nearest(this.pos);
     if (!d) return;
     const item = decorById.get(d.type)!;
     this.setMode('card');
     await this.ui.wordCard({ id: item.id, ja: item.ja, romaji: item.romaji, vi: item.vi, root: item.root, ex: { ja: '', romaji: '', vi: '' } }, '', {
       label: `Cất đi (+${item.cost} cánh hoa)`,
-      run: () => { this.garden.remove(d); this.earn(item.cost); },
+      run: () => { this.garden?.remove(d); this.earn(item.cost); },
     });
     this.setMode('play');
   }
 
   /** Cửa hậu cho việc chụp ảnh và kiểm thử, chỉ có khi chạy `npm run dev`. */
   debug = {
-    draw: true,
-    go: (x: number, z: number, yaw = 0, pitch = 0.2, dist = 6.4) => { this.pos.set(x, groundAt(x, z), z); this.yaw = yaw; this.pitch = pitch; this.dist = dist; this.camPos.set(0, 0, 0); },
+    draw: true, fixed: false,
     data: this.data,
-    time: (p: number) => { this.world.sky.setPeriod(p); },
-    info: () => ({ ...this.renderer.info.render, ratio: this.ratio, mode: this.mode, pos: this.pos.toArray(), near: this.near?.id, bridge: BRIDGE.z }),
+    world: () => this.region,
+    /** Tới thẳng một vùng, bỏ qua màn hình chính, chuyến tàu và cảnh giới thiệu. */
+    visit: async (id: RegionId, period?: number) => {
+      this.data.started = true; $('title').hidden = true; $('hud').hidden = false;
+      await this.enter(id);
+      if (period !== undefined) this.region.sky.snap(period);
+      this.refresh(); this.setMode('play');
+    },
+    go: (x: number, z: number, yaw = 0, pitch = 0.2, dist = 6.4, level = 0) => { this.place({ x, z, yaw, level }); this.rig.pitch = pitch; this.rig.dist = dist; },
+    time: (p: number) => { this.region.sky.snap(p); },
+    /** Camera tự do: giống hệt một điểm ngắm. */
+    look: (from: [number, number, number], at: [number, number, number], fov = 50, shadow?: number) => {
+      this.view = { id: 'dev', ja: '', romaji: '', vi: '', x: 0, z: 0, best: 0, from, at, fov, shadow };
+      this.setMode('view'); this.region.setMarkers(false); this.rig.open(this.view); this.rig.updateView(3, { x: 0, y: 0, zoom: 0 });
+    },
+    view: (id: string) => { const v = this.region.views.find((x) => x.id === id)!; this.view = v; this.setMode('view'); this.region.setMarkers(false); this.rig.open(v); this.rig.updateView(3, { x: 0, y: 0, zoom: 0 }); },
+    leave: () => { this.closeView(); },
+    film: (t: number) => { if (this.mode !== 'film') this.startFilm(); this.rig.updateFilm(t); },
+    ride: (id: string, t: number) => { if (!this.riding) this.startRide(this.region.rides.get(id)!); this.riding!.t = t; },
+    tier: (t: 0 | 1 | 2) => { quality.tier = t; this.resize(); },
+    ratio: (r: number) => { this.ratio = r; this.resize(); },
+    hud: (on: boolean) => { document.body.classList.toggle('scenic', !on); },
     tick: (s: number) => { for (let i = 0; i < s * 30; i++) this.update(1 / 30); },
-    world: () => this.world,
+    info: () => ({ mode: this.mode, here: this.here, level: this.region.level, pos: this.pos.toArray().map((v) => +v.toFixed(2)), near: this.near?.id, tier: quality.tier, ratio: this.ratio, calls: (quality.post ? this.post.stats : this.renderer.info.render).calls, triangles: (quality.post ? this.post.stats : this.renderer.info.render).triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures }),
     interact: () => this.interact(),
+    travel: (id: RegionId) => this.travel(id),
+    text: plain,
   };
 }

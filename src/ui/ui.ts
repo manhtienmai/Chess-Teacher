@@ -1,10 +1,13 @@
 import { shuffle } from '../core/math';
-import { STAMPS, type SaveData, type StampId } from '../core/save';
+import { STAMPS, type Graphics, type SaveData, type StampId } from '../core/save';
 import type { Sound } from '../core/audio';
 import { kana, plain, ruby } from '../learning/japanese';
-import type { Line, Option } from '../learning/dialogues';
-import { WORDS, wordById, type Word } from '../learning/words';
+import { CONTENT, WORDS, wordById } from '../learning/content';
+import type { Line, Option, Word } from '../learning/types';
 import type { DecorItem } from '../world/garden';
+import type { Area, Gate, Ride, Viewpoint } from '../world/region';
+import { LINE, type RegionId, type RegionInfo } from '../world/regions';
+import { PERIODS } from '../world/sky';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -129,7 +132,7 @@ export class UI {
     });
   }
 
-  arrange(prompt: string, tiles: Line[], result: Line): Promise<number> {
+  arrange(prompt: string, tiles: Line[], result: Line, hint = 'Chưa đúng thứ tự. Danh từ đứng trước trợ từ của nó, động từ đứng cuối câu.'): Promise<number> {
     return this.wait((done) => {
       let wrong = 0, picked: number[] = [];
       let order = shuffle(tiles.map((_, i) => i));
@@ -150,7 +153,7 @@ export class UI {
           wrong++;
           this.sound.bad();
           slots.classList.add('no');
-          after.innerHTML = '<p class="why">Chưa đúng thứ tự. Món ăn đứng trước を, rồi đến số lượng, câu xin đứng cuối. Chạm vào ô để gỡ ra.</p>';
+          after.innerHTML = `<p class="why">${ruby(hint)} Chạm vào ô để gỡ ra.</p>`;
           return;
         }
         slots.classList.add('yes');
@@ -216,28 +219,99 @@ export class UI {
     return true;
   }
 
-  notebook(hints: Map<string, string>, onReview: () => void) {
-    const known = WORDS.filter((w) => w.id in this.data.words), lost = WORDS.filter((w) => !(w.id in this.data.words));
+  notebook(here: RegionId, hints: Map<string, string>, onReview: () => void) {
+    const known = WORDS.filter((w) => w.id in this.data.words);
+    const row = (w: Word) => w.id in this.data.words
+      ? `<li>${speakBtn(w.ja)}<div><b lang="ja">${ruby(w.ja)}</b><p>${w.vi} <span class="romaji">${w.romaji}</span></p></div><span class="level" title="Mức nhớ">${[1, 2, 3].map((n) => `<i class="${this.data.words[w.id] >= n ? 'on' : ''}"></i>`).join('')}</span></li>`
+      : `<li class="lost">Chưa khám phá${hints.has(w.id) ? `: ${hints.get(w.id)}` : ''}</li>`;
+    const groups = [...LINE].sort((a, b) => Number(b.id === here) - Number(a.id === here)).filter((r) => CONTENT[r.id].words.length).map((r) => {
+      const list = CONTENT[r.id].words, got = list.filter((w) => w.id in this.data.words);
+      return `<details ${r.id === here ? 'open' : ''}><summary><span lang="ja">${r.ja}</span> ${r.vi}<em>${got.length}/${list.length}</em></summary><ul class="words">${[...got, ...list.filter((w) => !got.includes(w))].map(row).join('')}</ul></details>`;
+    });
     const p = this.openSheet(`<h2><span lang="ja">単語帳</span>Sổ từ vựng</h2>
       <p>${known.length} trên ${WORDS.length} từ đã khám phá. Đủ ba chấm hồng là đã thuộc.</p>
       <button class="primary" type="button" id="btn-review" ${known.length < 4 ? 'disabled' : ''}>Ôn tập 5 câu</button>
       ${known.length < 4 ? '<p style="margin:10px 0 0">Khám phá ít nhất 4 từ để bắt đầu ôn tập.</p>' : ''}
-      <ul class="words">${known.map((w) => `<li>${speakBtn(w.ja)}<div><b lang="ja">${ruby(w.ja)}</b><p>${w.vi} <span class="romaji">${w.romaji}</span></p></div><span class="level" title="Mức nhớ">${[1, 2, 3].map((n) => `<i class="${this.data.words[w.id] >= n ? 'on' : ''}"></i>`).join('')}</span></li>`).join('')}
-      ${lost.map((w) => `<li class="lost">Chưa khám phá: ${hints.get(w.id) ?? 'gom đủ 4 con dấu'}</li>`).join('')}</ul>`);
+      <div class="groups">${groups.join('')}</div>`);
     $('btn-review').addEventListener('click', onReview);
     return p;
   }
 
-  stampBook() {
-    const got = this.data.stamps;
-    return this.openSheet(`<h2><span lang="ja">印</span>Sổ con dấu</h2>
-      <p>${got.length === 4 ? 'Bạn đã gom đủ. Đêm nào thị trấn cũng bắn pháo hoa.' : 'Trò chuyện với 4 người dân để gom đủ con dấu.'}</p>
-      <div class="stamps">${STAMPS.map((s) => `<div class="${got.includes(s.id) ? 'got' : ''}"><i lang="ja">${s.mark}</i>${s.vi}</div>`).join('')}</div>`);
+  /** Con dấu và bưu ảnh. `views`: mọi điểm ngắm đã biết theo vùng. */
+  stampBook(album: Record<string, string>, names: Record<string, string>) {
+    const got = this.data.stamps, mark = (s: (typeof STAMPS)[number]) => `<div class="${got.includes(s.id) ? 'got' : ''}"><i lang="ja">${s.mark}</i>${s.vi}</div>`;
+    const cards = Object.entries(album);
+    return this.openSheet(`<h2><span lang="ja">旅の記録</span>Kỷ niệm chuyến đi</h2>
+      <p>${got.length} trên ${STAMPS.length} con dấu. Trò chuyện với người giữ dấu ở mỗi nơi để xin.</p>
+      <h3>Sakuramachi</h3><div class="stamps">${STAMPS.filter((s) => s.region === 'town').map(mark).join('')}</div>
+      <h3>Danh thắng</h3><div class="stamps">${STAMPS.filter((s) => s.region !== 'town').map(mark).join('')}</div>
+      <h3>Bưu ảnh của bạn</h3>
+      ${cards.length ? `<div class="album">${cards.map(([id, src]) => `<figure><img src="${src}" alt=""><figcaption>${names[id] ?? ''}</figcaption></figure>`).join('')}</div>` : '<p>Đến một điểm ngắm cảnh có bảng 絶景 và bấm Chụp ảnh để có bưu ảnh đầu tiên.</p>'}`);
   }
+
+  // ——— Bản đồ tuyến ———
+  lineMap(here: RegionId, progress: (r: RegionInfo) => string, onRide: (id: RegionId) => void) {
+    const p = this.openSheet(`<h2><span lang="ja">路線図</span>Đi đâu hôm nay?</h2>
+      <p>Tàu chạy cả ngày lẫn đêm. Chọn một ga để lên đường.</p>
+      <ol class="line">${LINE.map((r) => `<li class="${r.id === here ? 'here' : ''}"><div><b lang="ja"><ruby>${r.ja}<rt>${r.ja === r.kana ? '' : r.kana}</rt></ruby></b> <span class="romaji">${r.romaji}</span><strong>${r.vi}</strong><p>${r.blurb}</p><small>${progress(r)}</small></div>${r.id === here ? '<em>Bạn đang ở đây</em>' : `<button class="primary" type="button" data-go="${r.id}">Đi</button>`}</li>`).join('')}</ol>`);
+    $('sheet').querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.addEventListener('click', () => { this.closeSheet(); onRide(b.dataset.go as RegionId); }));
+    return p;
+  }
+
+  /** Khung cửa sổ tàu trong lúc vùng mới được dựng. Hoạt ảnh chạy bằng CSS nên không khựng khi máy đang bận. */
+  trip(to: RegionInfo, period: number) {
+    const t = $('trip');
+    t.dataset.sky = String(period);
+    t.innerHTML = `<div class="window" aria-hidden="true"><i class="sun"></i><i class="far"></i><i class="mid"></i><i class="poles"></i><i class="near"></i></div>
+      <div class="notice"><p class="ja" lang="ja"><ruby>次<rt>つぎ</rt></ruby>は、${[1, 2].map(() => `<ruby>${to.ja}<rt>${to.ja === to.kana ? '' : to.kana}</rt></ruby>`).join('、')}です。</p><p class="romaji">Tsugi wa, ${to.romaji}, ${to.romaji} desu.</p><p class="vi">Ga tiếp theo: ${to.vi}.</p></div>`;
+    t.hidden = false;
+    t.classList.remove('gone');
+    this.voice(`次は、${to.ja}、${to.ja}です。`);
+  }
+  gateScreen(g: Gate) {
+    const t = $('trip');
+    t.dataset.sky = 'gate';
+    t.innerHTML = `<div class="lift" aria-hidden="true"><i></i><i></i></div><div class="notice"><p class="ja" lang="ja">${ruby(g.say!.ja)}</p><p class="romaji">${g.say!.romaji}</p><p class="vi">${g.say!.vi}</p></div>`;
+    t.hidden = false;
+    t.classList.remove('gone');
+    this.voice(g.say!.ja);
+  }
+  arrive() { const t = $('trip'); t.classList.add('gone'); setTimeout(() => { if (t.classList.contains('gone')) t.hidden = true; }, 650); }
+
+  /** Tấm biển tên vùng khi camera lướt qua phong cảnh lần đầu. */
+  filmCard(a: Area | RegionInfo, onSkip: () => void) {
+    const f = $('film');
+    f.innerHTML = `<div class="ekimei big"><b lang="ja">${a.ja}</b><span>${a.kana} · ${a.romaji}</span><i></i><em>${a.vi}</em></div><button class="plain" type="button">Bỏ qua</button>`;
+    f.hidden = false;
+    f.querySelector('button')!.addEventListener('click', onSkip);
+  }
+  endFilm() { $('film').hidden = true; }
+
+  /** Thanh điều khiển khi đang ở điểm ngắm cảnh. */
+  viewBar(v: Viewpoint, period: number, on: { time: (p: number) => void; photo: () => void; close: () => void }) {
+    const s = $('scene');
+    s.innerHTML = `<div class="caption">${speakBtn(v.ja)}<div><p class="ja" lang="ja">${ruby(v.ja)}</p><p class="romaji">${v.romaji}</p><p class="vi">${v.vi}</p></div></div>
+      <div class="tools"><div class="times" role="group" aria-label="Thời gian trong ngày">${PERIODS.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${i === period}" title="${p.vi}${i === v.best ? ', đẹp nhất ở đây' : ''}"><b lang="ja">${p.ja}</b>${i === v.best ? '<i></i>' : ''}</button>`).join('')}</div>
+      <button class="primary" type="button" data-a="photo">Chụp ảnh</button><button class="plain" type="button" data-a="close">Rời đi</button></div>`;
+    s.hidden = false;
+    s.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.addEventListener('click', () => { s.querySelectorAll('[data-p]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); on.time(Number(b.dataset.p)); }));
+    s.querySelector('[data-a=photo]')!.addEventListener('click', on.photo);
+    s.querySelector('[data-a=close]')!.addEventListener('click', on.close);
+    this.voice(v.ja);
+  }
+  rideBar(r: Ride, onLeave: () => void) {
+    const s = $('scene');
+    s.innerHTML = `<div class="caption">${speakBtn(r.ja)}<div><p class="ja" lang="ja">${ruby(r.ja)}</p><p class="romaji">${r.romaji}</p><p class="vi">${r.vi}</p></div></div><div class="tools"><span>Kéo để ngắm xung quanh</span><button class="plain" type="button" data-a="close">Xuống (E)</button></div>`;
+    s.hidden = false;
+    s.querySelector('[data-a=close]')!.addEventListener('click', onLeave);
+    this.voice(r.ja);
+  }
+  endScene() { $('scene').hidden = true; }
+  flash() { const f = $('flash'); f.hidden = false; f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); setTimeout(() => (f.hidden = true), 500); }
 
   settings(onChange: () => void, onReset: () => void) {
     const S = this.data.settings;
-    const rows: [keyof typeof S, string, string][] = [
+    const rows: ['romaji' | 'furigana' | 'voice' | 'music', string, string][] = [
       ['romaji', 'Romaji', 'Phiên âm Latinh dưới câu tiếng Nhật'],
       ['furigana', 'Furigana', 'Chữ kana nhỏ phía trên kanji'],
       ['voice', 'Tự đọc tiếng Nhật', this.sound.hasJapaneseVoice ? 'Dùng giọng Nhật có sẵn trong trình duyệt' : 'Trình duyệt này chưa có giọng tiếng Nhật'],
@@ -245,14 +319,20 @@ export class UI {
     ];
     const p = this.openSheet(`<h2><span lang="ja">設定</span>Cài đặt</h2><p>Tắt dần romaji rồi furigana khi bạn đã quen mặt chữ.</p>
       ${rows.map(([k, a, b]) => `<button class="toggle" type="button" role="switch" data-k="${k}" aria-checked="${S[k]}"><span>${a}<small>${b}</small></span><i></i></button>`).join('')}
+      <div class="pick" role="group" aria-label="Đồ họa"><span>Đồ họa<small>Tự động sẽ giảm hiệu ứng nếu máy chạy chậm</small></span><div>${([['auto', 'Tự động'], ['high', 'Đẹp nhất'], ['low', 'Nhẹ']] as [Graphics, string][]).map(([v, t]) => `<button class="opt" type="button" data-g="${v}" aria-pressed="${S.graphics === v}">${t}</button>`).join('')}</div></div>
       <h2 style="margin-top:28px;font-size:20px">Điều khiển</h2>
-      <p>W A S D hoặc phím mũi tên để đi, Shift để chạy, Space để nhảy, E để tương tác, kéo chuột để xoay, lăn chuột để phóng to. Trên điện thoại: kéo nửa trái màn hình để đi, nửa phải để xoay.</p>
+      <p>W A S D hoặc phím mũi tên để đi, Shift để chạy, Space để nhảy, E để tương tác, kéo chuột để xoay, lăn chuột để phóng to; phóng hết cỡ để nhìn qua mắt nhân vật. Trên điện thoại: kéo nửa trái màn hình để đi, nửa phải để xoay.</p>
       <button class="plain" type="button" id="btn-reset">Xóa tiến trình và chơi lại từ đầu</button>`);
     $('sheet').querySelectorAll<HTMLButtonElement>('.toggle').forEach((b) => b.addEventListener('click', () => {
-      const k = b.dataset.k as keyof typeof S;
+      const k = b.dataset.k as (typeof rows)[number][0];
       S[k] = !S[k];
       b.setAttribute('aria-checked', String(S[k]));
       this.applySettings();
+      onChange();
+    }));
+    $('sheet').querySelectorAll<HTMLButtonElement>('[data-g]').forEach((b) => b.addEventListener('click', () => {
+      S.graphics = b.dataset.g as Graphics;
+      $('sheet').querySelectorAll('[data-g]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       onChange();
     }));
     let armed = false;

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Decor } from '../core/save';
 import { Kit } from './kit';
-import { GARDEN } from './layout';
+import { GARDEN } from './regions/town-layout';
 import * as P from './props';
-import type { World } from './world';
+import type { Region } from './region';
 
 export interface DecorItem { id: string; ja: string; romaji: string; vi: string; root: string; cost: number; r: number; build: (k: Kit) => void }
 
@@ -28,7 +28,7 @@ export class Garden {
   private placed: { d: Decor; g: THREE.Group; free: () => void }[] = [];
   private ghost: { item: DecorItem; g: THREE.Group; ring: THREE.Mesh; ry: number; ok: boolean } | null = null;
 
-  constructor(private world: World, private list: Decor[]) { list.forEach((d) => { if (decorById.has(d.type)) this.spawn(d); }); }
+  constructor(private world: Region, private list: Decor[]) { list.forEach((d) => { if (decorById.has(d.type)) this.spawn(d); }); }
 
   private spawn(d: Decor) {
     const item = decorById.get(d.type)!, g = make(d.type);

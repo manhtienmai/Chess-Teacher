@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export interface Collider { x0: number; x1: number; z0: number; z1: number; h: number }
+export interface Collider { x0: number; x1: number; z0: number; z1: number; h: number; level?: number }
 export type Color = THREE.ColorRepresentation;
 
 /** Uniform dùng chung: thời gian chạy gió và độ sáng đèn ban đêm. */
-export const shared = { time: { value: 0 }, glow: { value: 0 } };
+export const shared = { time: { value: 0 }, glow: { value: 0 }, /** Chiều cao khung hình tính bằng pixel thật, để cỡ điểm sáng không đổi theo màn hình. */ pointScale: { value: 900 } };
 
 export const solidMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
@@ -15,13 +15,22 @@ glowMaterial.onBeforeCompile = (s) => {
   s.uniforms.uGlow = shared.glow;
   s.fragmentShader = s.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uGlow;')
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vec3(1.0, .82, .56) * uGlow;');
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vec3(1.0, .82, .56) * uGlow * 1.7;');
 };
 
-const signMaterials = new Set<THREE.MeshLambertMaterial>();
-export function setSignGlow(v: number) {
-  for (const m of signMaterials) m.emissiveIntensity = 0.12 + v * 0.75;
+/** Biển hiệu tự sáng nhẹ ban ngày, rực lên về đêm. */
+function signMaterial(tex: THREE.Texture) {
+  const m = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: tex, transparent: true, alphaTest: 0.4 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uGlow = shared.glow;
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= .12 + uGlow * .78;');
+  };
+  return m;
 }
+/** Vật liệu dùng chung giữa các vùng: không được giải phóng khi rời một vùng. */
+for (const m of [solidMaterial, glowMaterial]) m.userData.shared = true;
 
 /**
  * Bộ "lego" dựng cảnh: mọi khối cùng vật liệu được gộp thành một mesh duy nhất,
@@ -166,8 +175,7 @@ export class Kit {
 
   /** Bảng hiệu / rèm vải vẽ bằng canvas. */
   sign(tex: THREE.Texture, w: number, h: number, x: number, y: number, z: number, ry = 0, rx = 0) {
-    const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.12, transparent: true, alphaTest: 0.4 });
-    signMaterials.add(mat);
+    const mat = signMaterial(tex);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     mesh.applyMatrix4(new THREE.Matrix4().compose(
       new THREE.Vector3(x, y, z),

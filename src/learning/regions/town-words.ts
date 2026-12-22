@@ -1,17 +1,7 @@
-export interface Word {
-  id: string;
-  /** Có ký hiệu furigana. */
-  ja: string;
-  romaji: string;
-  vi: string;
-  /** Âm Hán Việt, hoặc nguồn gốc nếu là từ mượn katakana. */
-  root: string;
-  ex: { ja: string; romaji: string; vi: string };
-  note?: string;
-}
+import type { Word } from '../types';
 
-/** Mỗi từ gắn với một vật có thật trong thị trấn (xem World.word). */
-export const WORDS: Word[] = [
+/** Mỗi từ gắn với một vật có thật trong thị trấn (xem Town.buildTown). */
+export const words: Word[] = [
   { id: 'eki', ja: '{駅|えき}', romaji: 'eki', vi: 'nhà ga', root: 'Hán Việt: Dịch', ex: { ja: '{駅|えき}は どこですか。', romaji: 'Eki wa doko desu ka.', vi: 'Nhà ga ở đâu ạ?' }, note: 'Cùng gốc với chữ "dịch" trong "dịch trạm", nơi đổi ngựa ngày xưa.' },
   { id: 'densha', ja: '{電車|でんしゃ}', romaji: 'densha', vi: 'tàu điện', root: 'Hán Việt: Điện xa', ex: { ja: '{電車|でんしゃ}が {来|き}ました。', romaji: 'Densha ga kimashita.', vi: 'Tàu điện đến rồi.' }, note: 'Đứng chờ một chút, tàu ghé ga đều đặn.' },
   { id: 'posuto', ja: 'ポスト', romaji: 'posuto', vi: 'hòm thư', root: 'Từ mượn: post', ex: { ja: '{手紙|てがみ}を ポストに {入|い}れます。', romaji: 'Tegami o posuto ni iremasu.', vi: 'Tôi bỏ thư vào hòm thư.' }, note: 'Dấu 〒 là biểu tượng bưu điện Nhật Bản.' },
@@ -42,4 +32,3 @@ export const WORDS: Word[] = [
   { id: 'fujisan', ja: '{富士山|ふじさん}', romaji: 'Fujisan', vi: 'núi Phú Sĩ', root: 'Hán Việt: Phú Sĩ sơn', ex: { ja: '{富士山|ふじさん}は {高|たか}いです。', romaji: 'Fujisan wa takai desu.', vi: 'Núi Phú Sĩ cao.' }, note: 'さん ở đây là chữ 山 (sơn), không phải "san" gọi tên người. Núi cao 3.776 m.' },
   { id: 'hanabi', ja: '{花火|はなび}', romaji: 'hanabi', vi: 'pháo hoa', root: 'Hán Việt: Hoa hỏa', ex: { ja: '{花火|はなび}を {見|み}ます。', romaji: 'Hanabi o mimasu.', vi: 'Tôi xem pháo hoa.' }, note: '花 là hoa, 火 là lửa.' },
 ];
-export const wordById = new Map(WORDS.map((w) => [w.id, w]));

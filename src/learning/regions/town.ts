@@ -1,53 +1,11 @@
-import type { StampId } from '../core/save';
+import { KOI } from '../../world/regions/town-koi';
+import { greet } from '../greet';
+import type { NpcSpec, RegionContent } from '../types';
+import { words } from './town-words';
 
-export interface Line { ja: string; romaji: string; vi: string }
-export interface Option extends Line {
-  ok?: boolean;
-  /** Giải thích khi chọn sai. */
-  why?: string;
-}
-
-/** Những gì kịch bản hội thoại được phép làm. Game cài đặt giao diện này. */
-export interface Talk {
-  say(line: Line, o?: { hideVi?: boolean }): Promise<void>;
-  /** Hỏi đến khi trả lời đúng. */
-  choose(prompt: string, options: Option[]): Promise<void>;
-  /** Xếp các mảnh thành câu. */
-  arrange(prompt: string, tiles: Line[], result: Line): Promise<void>;
-  explain(vi: string): Promise<void>;
-  stamp(id: StampId): Promise<void>;
-  bow(): void;
-  hasStamp(id: StampId): boolean;
-  readonly player: string;
-  /** 0 sáng, 1 trưa, 2 chiều tà, 3 đêm. */
-  readonly period: number;
-  readonly koi: number;
-  /** Thầy coi đền đã nhờ rung chuông chưa, và đã rung chưa. */
-  bell: 'none' | 'asked' | 'rung';
-}
-
-export interface NpcSpec { id: string; ja: string; vi: string; pitch: number; talk: (t: Talk) => Promise<void> }
-
-const GREET: Line[] = [
-  { ja: 'おはようございます。', romaji: 'Ohayō gozaimasu.', vi: 'Chào buổi sáng ạ.' },
-  { ja: 'こんにちは。', romaji: 'Konnichiwa.', vi: 'Xin chào (ban ngày).' },
-  { ja: 'こんばんは。', romaji: 'Konbanwa.', vi: 'Chào buổi tối.' },
-];
-const greetIndex = (period: number) => Math.min(period, 2);
-const SKY = ['Trời đang buổi sáng', 'Mặt trời đang đứng bóng', 'Mặt trời sắp lặn', 'Trời đã tối'];
-
-/** Chào hỏi theo giờ trong game: cảnh vật chính là gợi ý. */
-async function greet(t: Talk, who: string) {
-  const right = greetIndex(t.period);
-  const why = ['おはようございます chỉ dùng buổi sáng.', 'こんにちは dùng khoảng từ gần trưa đến chiều.', 'こんばんは dùng khi trời bắt đầu tối.'];
-  await t.choose(`${SKY[t.period]}. Bạn chào ${who} thế nào?`, GREET.map((g, i) => ({ ...g, ok: i === right, why: `${why[i]} Nhìn lên bầu trời thử xem.` })));
-  t.bow();
-  await t.say(GREET[right]);
-}
-
-export const NPCS: NpcSpec[] = [
+const npcs: NpcSpec[] = [
   {
-    id: 'hana', ja: 'はな', vi: 'Hana, cô bạn ở nhà ga', pitch: 1.25,
+    id: 'hana', ja: 'はな', vi: 'Hana, cô bạn ở nhà ga', pitch: 1.25, stamp: 'eki', goal: 'Gặp Hana trước nhà ga',
     async talk(t) {
       await greet(t, 'Hana');
       if (t.hasStamp('eki')) {
@@ -74,7 +32,7 @@ export const NPCS: NpcSpec[] = [
     },
   },
   {
-    id: 'kenji', ja: 'けんじ', vi: 'Kenji, chủ quán mì', pitch: 0.75,
+    id: 'kenji', ja: 'けんじ', vi: 'Kenji, chủ quán mì', pitch: 0.75, stamp: 'men', goal: 'Gọi món ở quán ラーメン',
     async talk(t) {
       t.bow();
       await t.say({ ja: 'いらっしゃいませ！', romaji: 'Irasshaimase!', vi: 'Kính chào quý khách!' });
@@ -109,7 +67,7 @@ export const NPCS: NpcSpec[] = [
     },
   },
   {
-    id: 'sora', ja: 'そら', vi: 'Sora, cậu bé bên ao', pitch: 1.5,
+    id: 'sora', ja: 'そら', vi: 'Sora, cậu bé bên ao', pitch: 1.5, stamp: 'ike', goal: 'Tìm cậu bé Sora bên ao',
     async talk(t) {
       if (t.hasStamp('ike')) {
         await t.say({ ja: '{鯉|こい}に なまえを つけたよ！', romaji: 'Koi ni namae o tsuketa yo!', vi: 'Em đặt tên cho mấy con cá rồi đó!' });
@@ -124,7 +82,7 @@ export const NPCS: NpcSpec[] = [
       await t.say({ ja: '{鯉|こい}が {何匹|なんびき} いる？', romaji: 'Koi ga nanbiki iru?', vi: 'Có mấy con cá chép vậy?' });
       const count: Record<number, [string, string]> = { 3: ['{三匹|さんびき}', 'sanbiki'], 5: ['{五匹|ごひき}', 'gohiki'], 7: ['{七匹|ななひき}', 'nanahiki'] };
       await t.choose('Đếm cá trong ao rồi trả lời. Muốn nhìn kỹ hơn, nhấn Esc để ra bờ ao đếm rồi quay lại.', Object.entries(count).map(([n, [ja, romaji]]) => ({
-        ja, romaji, vi: `${n} con`, ok: Number(n) === t.koi, why: `Đó là ${n} con. Đếm lại thử xem.`,
+        ja, romaji, vi: `${n} con`, ok: Number(n) === KOI, why: `Đó là ${n} con. Đếm lại thử xem.`,
       })));
       await t.say({ ja: 'せいかい！ じゃあ、あの {橋|はし}は {何色|なにいろ}？', romaji: 'Seikai! Jā, ano hashi wa naniiro?', vi: 'Đúng rồi! Thế cây cầu kia màu gì?' });
       await t.choose('Nhìn cây cầu bắc qua ao.', [
@@ -138,22 +96,22 @@ export const NPCS: NpcSpec[] = [
     },
   },
   {
-    id: 'kannushi', ja: '{神主|かんぬし}さん', vi: 'Thầy coi đền', pitch: 0.6,
+    id: 'kannushi', ja: '{神主|かんぬし}さん', vi: 'Thầy coi đền', pitch: 0.6, stamp: 'sha', goal: 'Viếng ngôi đền trên đồi',
     async talk(t) {
       if (t.hasStamp('sha')) {
         await greet(t, 'thầy');
         await t.say({ ja: 'また {来|き}てくださいね。', romaji: 'Mata kite kudasai ne.', vi: 'Con lại đến chơi nhé.' });
         return;
       }
-      if (t.bell === 'none') {
+      if (!t.flag('bell:asked')) {
         await greet(t, 'thầy');
         await t.say({ ja: 'ようこそ、お{参|まい}りくださいました。', romaji: 'Yōkoso, omairi kudasaimashita.', vi: 'Chào mừng con đến viếng đền.' });
-        t.bell = 'asked';
+        t.setFlag('bell:asked');
         await t.say({ ja: '{鈴|すず}を {鳴|な}らしてください。', romaji: 'Suzu o narashite kudasai.', vi: '' }, { hideVi: true });
         await t.explain('Lần này không có lời dịch. Thầy vừa nhờ bạn một việc trong sân đền: tìm đúng vật được nhắc tới và nhấn E.');
         return;
       }
-      if (t.bell === 'asked') {
+      if (!t.flag('bell:rung')) {
         await t.say({ ja: '{鈴|すず}を {鳴|な}らしてください。', romaji: 'Suzu o narashite kudasai.', vi: '' }, { hideVi: true });
         await t.explain('Gợi ý: 〜を 鳴らす là "làm cho 〜 kêu". Vật đó treo ngay trước điện thờ.');
         return;
@@ -169,3 +127,17 @@ export const NPCS: NpcSpec[] = [
     },
   },
 ];
+
+export const town: RegionContent = {
+  words, npcs,
+  goal: (t) => {
+    if (!t.flag('bell:asked') || t.hasStamp('sha')) return null;
+    return t.flag('bell:rung') ? { text: 'Quay lại gặp thầy coi đền', npc: 'kannushi' } : { text: 'Làm theo lời thầy: 鈴を鳴らしてください' };
+  },
+  afterInspect: (w, t) => {
+    if (!t.flag('bell:asked') || t.flag('bell:rung') || !['suzu', 'kitsune', 'ema', 'mizu', 'jinja', 'fujisan'].includes(w.id)) return null;
+    if (w.id !== 'suzu') return `Thầy nhờ 鈴, còn đây là ${w.vi}. Thử tìm vật khác xem.`;
+    t.setFlag('bell:rung');
+    return 'Bạn đã hiểu lời thầy! Quay lại gặp thầy nhé.';
+  },
+};

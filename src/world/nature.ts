@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { noise2, rng, smooth } from '../core/math';
+import { noise2, rng } from '../core/math';
+import { DETAIL_LAYER } from '../render/quality';
 import { canvasTexture, shared, solidMaterial } from './kit';
-import { BAMBOO, GARDEN, PADDIES, PLATEAU, POND, height, inRect, pathDist, pondDist, type Path } from './layout';
 
 type Foliage = { sway?: number; fade?: boolean };
 
 /** Lá/hoa đung đưa theo gió, và tan dần khi che trước ống kính. */
-function windy<T extends THREE.MeshLambertMaterial>(mat: T, { sway = 1, fade = false }: Foliage = {}): T {
+export function windy<T extends THREE.MeshLambertMaterial>(mat: T, { sway = 1, fade = false }: Foliage = {}): T {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uTime = shared.time;
     s.vertexShader = s.vertexShader
@@ -35,7 +35,7 @@ function windy<T extends THREE.MeshLambertMaterial>(mat: T, { sway = 1, fade = f
 
 let leafTex: THREE.Texture | null = null;
 /** Một chùm cánh hoa/lá trắng; màu thật đến từ màu đỉnh. */
-function leafTexture() {
+export function leafTexture() {
   if (leafTex) return leafTex;
   const r = rng(7);
   leafTex = canvasTexture(128, 128, (c) => {
@@ -52,12 +52,14 @@ function leafTexture() {
       c.restore();
     }
   });
+  leafTex.userData.shared = true;
   return leafTex;
 }
 
-interface Blob { x: number; y: number; z: number; r: number }
+export interface Blob { x: number; y: number; z: number; r: number }
 
-function crown(blobs: Blob[], cards: number, size: number, seed: number, flat = 1): THREE.BufferGeometry {
+/** Tán lá: các tấm lá nhỏ phủ quanh những khối cầu, pháp tuyến hướng ra ngoài để tán sáng mềm. */
+export function crown(blobs: Blob[], cards: number, size: number, seed: number, flat = 1): THREE.BufferGeometry {
   const r = rng(seed), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [];
   const total = blobs.reduce((s, b) => s + b.r * b.r, 0);
   const lo = Math.min(...blobs.map((b) => b.y - b.r)), hi = Math.max(...blobs.map((b) => b.y + b.r));
@@ -90,7 +92,8 @@ function crown(blobs: Blob[], cards: number, size: number, seed: number, flat = 
   return g;
 }
 
-function limb(parts: THREE.BufferGeometry[], a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, color: string, seg = 7, open = false) {
+/** Một đoạn thân/cành. */
+export function limb(parts: THREE.BufferGeometry[], a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, color: string, seg = 7, open = false) {
   const g = new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), seg, 1, open).toNonIndexed();
   g.deleteAttribute('uv');
   const c = new THREE.Color(color), n = g.attributes.position.count, arr = new Float32Array(n * 3);
@@ -100,7 +103,7 @@ function limb(parts: THREE.BufferGeometry[], a: THREE.Vector3, b: THREE.Vector3,
   g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
   parts.push(g);
 }
-const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 function sakuraTrunk() {
   const p: THREE.BufferGeometry[] = [], k = '#5b4140';
@@ -117,43 +120,91 @@ const SAKURA_BLOBS: Blob[] = [
   { x: 0.2, y: 4.3, z: -1.6, r: 1.4 }, { x: 0.8, y: 3.6, z: 1.7, r: 1.15 }, { x: -0.9, y: 3.7, z: 1.6, r: 1.05 },
 ];
 
-export interface TreeSpot { x: number; z: number; s: number; tint?: string }
+export interface TreeSpot { x: number; z: number; s: number; tint?: string; /** Độ cao gốc cây; mặc định lấy theo địa hình. */ y?: number }
+export interface GroveOptions {
+  /** Cây ở xa: ít lá hơn, lá to hơn, không đổ bóng. */
+  far?: boolean;
+  tints?: string[];
+}
+type Height = (x: number, z: number) => number;
 
+/** Người làm vườn: trồng cây hàng loạt bằng instancing, chia ô để cây ngoài khung hình không tốn sức vẽ. */
 export class Flora {
   readonly group = new THREE.Group();
   private r = rng(42);
+  private leaf = new Map<number, THREE.MeshLambertMaterial>();
 
-  private instanced(geo: THREE.BufferGeometry, mat: THREE.Material, spots: TreeSpot[], tints: string[] | null, shadow = true, shaded = true) {
-    const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
+  constructor(private height: Height) {}
+
+  /** Đặt nhiều bản sao của một hình. */
+  instanced(geo: THREE.BufferGeometry, mat: THREE.Material, spots: TreeSpot[], tints: string[] | null, shadow = true, shaded = true, detail = false) {
+    if (!spots.length) return;
+    const cells = new Map<string, TreeSpot[]>(), size = 44;
+    for (const s of spots) { const k = `${Math.floor(s.x / size)},${Math.floor(s.z / size)}`; (cells.get(k) ?? cells.set(k, []).get(k)!).push(s); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0);
-    spots.forEach((s, i) => {
-      q.setFromAxisAngle(up, (s.x * 12.9 + s.z * 7.7) % 6.28);
-      m.compose(V(s.x, height(s.x, s.z), s.z), q, V(s.s, s.s, s.s));
-      mesh.setMatrixAt(i, m);
-      if (tints) mesh.setColorAt(i, new THREE.Color(s.tint ?? tints[i % tints.length]));
-    });
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = shaded;
-    mesh.frustumCulled = false;
-    this.group.add(mesh);
-    return mesh;
+    for (const list of cells.values()) {
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((s, i) => {
+        q.setFromAxisAngle(up, Math.abs(s.x * 12.9 + s.z * 7.7) % 6.28);
+        m.compose(V(s.x, s.y ?? this.height(s.x, s.z), s.z), q, V(s.s, s.s, s.s));
+        mesh.setMatrixAt(i, m);
+        if (tints) mesh.setColorAt(i, new THREE.Color(s.tint ?? tints[Math.abs(Math.round(s.x * 7 + s.z * 13)) % tints.length]));
+      });
+      mesh.castShadow = shadow;
+      mesh.receiveShadow = shaded;
+      mesh.computeBoundingSphere();
+      mesh.boundingSphere!.radius += 1.5;
+      if (detail) mesh.layers.set(DETAIL_LAYER);
+      this.group.add(mesh);
+    }
   }
 
-  private leafMaterial(sway = 1) {
-    return windy(new THREE.MeshLambertMaterial({ map: leafTexture(), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), { sway, fade: true });
+  leafMaterial(sway = 1) {
+    let m = this.leaf.get(sway);
+    if (!m) this.leaf.set(sway, m = windy(new THREE.MeshLambertMaterial({ map: leafTexture(), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), { sway, fade: true }));
+    return m;
   }
 
-  sakura(spots: TreeSpot[]) {
-    this.instanced(sakuraTrunk(), solidMaterial, spots, null);
-    this.instanced(crown(SAKURA_BLOBS, 330, 0.62, 3, 0.85), this.leafMaterial(), spots, ['#ffd9e2', '#ffcbd9', '#ffe4ea', '#ffc0d1'], true, false);
+  /** Anh đào Somei-yoshino, cao khoảng 6 m khi s = 1. */
+  sakura(spots: TreeSpot[], { far = false, tints = ['#ffd9e2', '#ffcbd9', '#ffe4ea', '#ffc0d1'] }: GroveOptions = {}) {
+    this.instanced(sakuraTrunk(), solidMaterial, spots, null, !far);
+    this.instanced(crown(SAKURA_BLOBS, far ? 90 : 330, far ? 1.15 : 0.62, 3, 0.85), this.leafMaterial(), spots, tints, !far, false);
   }
 
-  broadleaf(spots: TreeSpot[]) {
+  /** Anh đào rủ (枝垂れ桜): vòm cao, cành buông dài gần chạm đất. Cao khoảng 7 m khi s = 1. */
+  weeping(spots: TreeSpot[], { tints = ['#ffc4d4', '#ffb3c8', '#ffd2de'] }: GroveOptions = {}) {
+    const p: THREE.BufferGeometry[] = [], k = '#54403d', r = rng(23);
+    limb(p, V(0, -0.3, 0), V(0.2, 2.2, 0.1), 0.42, 0.3, k);
+    limb(p, V(0.2, 2.1, 0.1), V(-0.1, 4.6, 0), 0.3, 0.2, k);
+    const strands: Blob[] = [];
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * 6.28 + r() * 0.3, R = 1.7 + r() * 1.5, top = 5.6 + r() * 0.9;
+      const mid = V(Math.cos(a) * R * 0.55, top, Math.sin(a) * R * 0.55), end = V(Math.cos(a) * R, top - 0.9, Math.sin(a) * R);
+      limb(p, V(-0.05, 4.2 + r() * 0.5, 0), mid, 0.11, 0.06, k, 5); limb(p, mid, end, 0.06, 0.03, k, 5);
+      const drop = 2.8 + r() * 1.7, n = 8;
+      for (let j = 0; j <= n; j++) { const t = j / n; strands.push({ x: Math.cos(a) * (R + t * 0.55), y: top - 0.7 - t * drop, z: Math.sin(a) * (R + t * 0.55), r: 0.52 - t * 0.27 }); }
+    }
+    this.instanced(mergeGeometries(p)!, solidMaterial, spots, null);
+    const dome: Blob[] = [{ x: 0, y: 6.1, z: 0, r: 1.5 }, { x: 1.3, y: 5.7, z: 0.4, r: 1.05 }, { x: -1.2, y: 5.7, z: -0.5, r: 1.1 }, { x: 0.1, y: 5.7, z: 1.3, r: 1.0 }, { x: 0, y: 5.7, z: -1.3, r: 1.0 }];
+    this.instanced(mergeGeometries([crown(dome, 170, 0.5, 31, 0.8), crown(strands, 560, 0.27, 37, 1.25)])!, this.leafMaterial(1.7), spots, tints, true, false);
+  }
+
+  /** Tuyết tùng sugi cao vút quanh đền chùa. Cao khoảng 15 m khi s = 1. */
+  cedar(spots: TreeSpot[], { far = false }: GroveOptions = {}) {
+    const p: THREE.BufferGeometry[] = [];
+    limb(p, V(0, -0.5, 0), V(0, 7, 0), 0.42, 0.26, '#6b4638'); limb(p, V(0, 7, 0), V(0, 14.4, 0), 0.26, 0.05, '#6b4638');
+    this.instanced(mergeGeometries(p)!, solidMaterial, spots, null, !far);
+    const blobs: Blob[] = [];
+    for (let i = 0; i < 12; i++) { const t = i / 11, a = i * 2.4, R = 1.55 * (1 - t * 0.85); blobs.push({ x: Math.cos(a) * R * 0.55, y: 4 + t * 11, z: Math.sin(a) * R * 0.55, r: R * 0.95 + 0.25 }); }
+    this.instanced(crown(blobs, far ? 90 : 300, far ? 1.25 : 0.7, 41, 0.75), this.leafMaterial(0.25), spots, ['#3d6b4f', '#355f49', '#467657'], !far, false);
+  }
+
+  broadleaf(spots: TreeSpot[], { far = true, tints = ['#7aac56', '#659a54', '#92bb5d', '#589059'] }: GroveOptions = {}) {
     const p: THREE.BufferGeometry[] = [];
     limb(p, V(0, -0.4, 0), V(0, 3, 0), 0.32, 0.18, '#5a4636');
     this.instanced(mergeGeometries(p)!, solidMaterial, spots, null, false);
     const blobs = [{ x: 0, y: 4.2, z: 0, r: 1.9 }, { x: 1.2, y: 3.4, z: 0.6, r: 1.3 }, { x: -1.2, y: 3.5, z: -0.5, r: 1.35 }, { x: 0, y: 5.5, z: 0.2, r: 1.25 }];
-    this.instanced(crown(blobs, 190, 0.8, 5), this.leafMaterial(0.8), spots, ['#7aac56', '#659a54', '#92bb5d', '#589059'], false, false);
+    this.instanced(crown(blobs, far ? 130 : 300, far ? 0.98 : 0.66, 5), this.leafMaterial(0.8), spots, tints, !far, false);
   }
 
   pine(spots: TreeSpot[]) {
@@ -168,15 +219,7 @@ export class Flora {
     this.instanced(crown(blobs, 170, 0.5, 9, 0.4), this.leafMaterial(0.6), spots, ['#4a8562', '#40785b', '#558f65'], true, false);
   }
 
-  bamboo() {
-    const spots: TreeSpot[] = [];
-    for (let i = 0; i < 900 && spots.length < 190; i++) {
-      const a = this.r() * 6.28, d = Math.sqrt(this.r());
-      const x = BAMBOO.x + Math.cos(a) * d * BAMBOO.rx, z = BAMBOO.z + Math.sin(a) * d * BAMBOO.rz;
-      if (pathDist(x, z) < 0.5 || Math.hypot(x + 44, z + 27) < 2.5) continue;
-      if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 0.85)) continue;
-      spots.push({ x, z, s: 0.8 + this.r() * 0.45 });
-    }
+  bamboo(spots: TreeSpot[]) {
     const p: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 9; i++) {
       const y = i * 1.05;
@@ -186,7 +229,6 @@ export class Flora {
     this.instanced(mergeGeometries(p)!, windy(new THREE.MeshLambertMaterial({ vertexColors: true }), { sway: 0.5, fade: true }), spots, null);
     const blobs = [{ x: 0.2, y: 8.9, z: 0, r: 1.1 }, { x: -0.3, y: 7.4, z: 0.3, r: 1.15 }, { x: 0.3, y: 6.1, z: -0.3, r: 0.9 }];
     this.instanced(crown(blobs, 46, 0.62, 13, 0.9), this.leafMaterial(0.5), spots, ['#9cc465', '#86b659', '#b0cf74'], false, false);
-    return spots;
   }
 
   bushes(spots: TreeSpot[]) {
@@ -195,7 +237,7 @@ export class Flora {
   }
 
   /** Cỏ và hoa dại rải ở mọi chỗ trống. */
-  meadow(count: number, blocked: (x: number, z: number) => boolean) {
+  meadow(count: number, area: { x0: number; x1: number; z0: number; z1: number }, blocked: (x: number, z: number) => boolean, { flowers: bloom = 0.16, tints = ['#8fb35c', '#9dbd63', '#7fa653', '#a9c46c'] }: { flowers?: number; tints?: string[] } = {}) {
     const tuft: number[] = [], col: number[] = [], nor: number[] = [], r = rng(11);
     for (let i = 0; i < 6; i++) {
       const a = r() * 6.28, w = 0.022, h = 0.13 + r() * 0.13, lx = Math.cos(a) * 0.07, lz = Math.sin(a) * 0.07, ox = (r() - 0.5) * 0.34, oz = (r() - 0.5) * 0.34;
@@ -208,22 +250,23 @@ export class Flora {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const spots: TreeSpot[] = [], flowers: TreeSpot[] = [];
-    const palette = ['#8fb35c', '#9dbd63', '#7fa653', '#a9c46c'];
+    const palette = tints;
     for (let i = 0; i < count * 3 && spots.length < count; i++) {
-      const x = (this.r() - 0.5) * 128, z = -78 + this.r() * 140;
+      const x = area.x0 + this.r() * (area.x1 - area.x0), z = area.z0 + this.r() * (area.z1 - area.z0);
       if (blocked(x, z)) continue;
       const patch = noise2(x * 0.13, z * 0.13);
       if (patch < 0.34 && this.r() < 0.75) continue;
-      spots.push({ x, z, s: 0.75 + this.r() * 0.8, tint: palette[Math.floor(this.r() * 4)] });
-      if (patch > 0.62 && this.r() < 0.16) flowers.push({ x: x + 0.2, z, s: 0.8 + this.r() * 0.5, tint: ['#ffffff', '#ffd95c', '#f7a7c0', '#b9a2ea'][Math.floor(noise2(x * 0.07, z * 0.07 + 40) * 4) % 4] });
+      spots.push({ x, z, s: 0.75 + this.r() * 0.8, tint: palette[Math.floor(this.r() * palette.length)] });
+      if (patch > 0.62 && this.r() < bloom) flowers.push({ x: x + 0.2, z, s: 0.8 + this.r() * 0.5, tint: ['#ffffff', '#ffd95c', '#f7a7c0', '#b9a2ea'][Math.floor(noise2(x * 0.07, z * 0.07 + 40) * 4) % 4] });
     }
-    this.instanced(g, windy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: 7 }), spots, palette, false);
+    this.instanced(g, windy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: 7 }), spots, palette, false, true, true);
     const f = new THREE.CircleGeometry(0.075, 5).toNonIndexed();
     f.rotateX(-Math.PI / 2); f.translate(0, 0.22, 0); f.deleteAttribute('uv');
-    this.instanced(f, windy(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), { sway: 7 }), flowers, ['#fff'], false);
+    this.instanced(f, windy(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), { sway: 7 }), flowers, ['#fff'], false, true, true);
   }
 
-  rice() {
+  /** Mạ non trên các thửa ruộng. */
+  rice(paddies: { x0: number; x1: number; z0: number; z1: number }[]) {
     const g: number[] = [], c: number[] = [], n: number[] = [], r = rng(3);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * 6.28, w = 0.035, h = 0.55 + r() * 0.2;
@@ -236,35 +279,36 @@ export class Flora {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
     const spots: TreeSpot[] = [];
-    for (const p of PADDIES)
+    for (const p of paddies)
       for (let x = p.x0 + 0.9; x < p.x1 - 0.5; x += 0.85)
         for (let z = p.z0 + 0.8; z < p.z1 - 0.5; z += 0.6)
-          spots.push({ x: x + (r() - 0.5) * 0.1, z: z + (r() - 0.5) * 0.1, s: 0.85 + r() * 0.35 });
-    const mesh = this.instanced(geo, windy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: 5 }), spots, ['#8cc152', '#9ccb5d', '#7eb54c'], false);
-    mesh.position.y = 0.05;
+          spots.push({ x: x + (r() - 0.5) * 0.1, y: 0.05, z: z + (r() - 0.5) * 0.1, s: 0.85 + r() * 0.35 });
+    this.instanced(geo, windy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: 5 }), spots, ['#8cc152', '#9ccb5d', '#7eb54c'], false, true, true);
   }
 }
 
-/** Mặt đất: lưới dày ở giữa, thưa dần ra ngoài. */
-export function terrain(): THREE.Mesh {
-  const seg = 170, half = 150;
-  const warp = (u: number) => half * (0.5 * u + 0.5 * u * u * u);
-  const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
-  const grassA = new THREE.Color('#8fb25d'), grassB = new THREE.Color('#a7c36d'), wood = new THREE.Color('#5f8f55'), sand = new THREE.Color('#dccfb2'), gravel = new THREE.Color('#d9d2c2'), mud = new THREE.Color('#8d7a5e');
-  const c = new THREE.Color();
+export interface TerrainOptions {
+  height: Height;
+  /** Tô màu mặt đất: ghi kết quả vào `c`. */
+  paint: (x: number, z: number, c: THREE.Color, y: number) => void;
+  /** Nửa cạnh, mét. */
+  half?: number;
+  seg?: number;
+  /** 0 = lưới đều, 0.5 = dày ở giữa và thưa dần ra ngoài. */
+  warp?: number;
+  center?: [number, number];
+}
+
+/** Mặt đất. */
+export function terrain({ height, paint, half = 150, seg = 170, warp = 0.5, center = [0, 0] }: TerrainOptions): THREE.Mesh {
+  const at = (u: number) => half * ((1 - warp) * u + warp * u * u * u);
+  const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [], c = new THREE.Color();
   for (let j = 0; j <= seg; j++)
     for (let i = 0; i <= seg; i++) {
-      const x = warp((i / seg) * 2 - 1), z = warp((j / seg) * 2 - 1);
-      const y = height(x, z);
+      const x = center[0] + at((i / seg) * 2 - 1), z = center[1] + at((j / seg) * 2 - 1), y = height(x, z);
       pos.push(x, y, z);
       uv.push(x / 5, z / 5);
-      c.copy(grassA).lerp(grassB, noise2(x * 0.12, z * 0.12));
-      c.lerp(wood, smooth(60, 76, Math.max(Math.abs(x), -z - 14)) * 0.8);
-      c.lerp(gravel, smooth(-40.5, -42, z) * (1 - smooth(11, 13.5, Math.abs(x))) * smooth(-73, -71, z));
-      c.lerp(sand, smooth(1.22, 1.06, pondDist(x, z)) * 0.9);
-      if (z > 62) c.lerp(mud, 0.45 * smooth(62, 64, z) * smooth(86, 78, z));
-      for (const p of PADDIES) if (inRect(p, x, z, 0.4)) c.lerp(mud, 0.8);
-      if (inRect(GARDEN, x, z)) c.lerp(grassB, 0.6);
+      paint(x, z, c, y);
       col.push(c.r, c.g, c.b);
       if (i < seg && j < seg) { const k = j * (seg + 1) + i; idx.push(k, k + seg + 1, k + 1, k + 1, k + seg + 1, k + seg + 2); }
     }
@@ -289,8 +333,31 @@ export function terrain(): THREE.Mesh {
   return m;
 }
 
+export interface Path { w: number; pts: [number, number][] }
+export const inRect = (r: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number, pad = 0) =>
+  x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
+
+/** Khoảng cách tới mép đường gần nhất (âm nếu đang ở trên đường). */
+export function pathDist(paths: Path[], x: number, z: number): number {
+  let best = Infinity;
+  for (const p of paths)
+    for (let i = 1; i < p.pts.length; i++) {
+      const [ax, az] = p.pts[i - 1], dx = p.pts[i][0] - ax, dz = p.pts[i][1] - az;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - p.w / 2);
+    }
+  return best;
+}
+
+/** Bảng màu mặt đường: [vữa, ...đá]. */
+export const PAVING = {
+  cobble: ['#b5a68f', '#d9d0c0', '#cfc5b4', '#e2dacb', '#c8bfb0', '#d6c9b6'],
+  slate: ['#7d8288', '#a3a8ab', '#969ca1', '#b0b4b5', '#8c9399', '#a9a7a3'],
+  earth: ['#b59a78', '#c4aa86', '#bfa37e', '#cbb391', '#b99d78', '#c7ae8a'],
+};
+
 /** Dải đường lát đá bám theo mặt đất. */
-export function pathMesh(paths: Path[]): THREE.Mesh {
+export function pathMesh(paths: Path[], height: Height, paving: string[] = PAVING.cobble): THREE.Mesh {
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   paths.forEach((p, k) => {
     const curve = new THREE.CatmullRomCurve3(p.pts.map(([x, z]) => V(x, 0, z)), false, 'catmullrom', 0.2);
@@ -313,10 +380,10 @@ export function pathMesh(paths: Path[]): THREE.Mesh {
   g.computeVertexNormals();
   const r = rng(17);
   const map = canvasTexture(512, 512, (c) => {
-    c.fillStyle = '#b5a68f'; c.fillRect(0, 0, 512, 512);
+    c.fillStyle = paving[0]; c.fillRect(0, 0, 512, 512);
     const n = 6, s = 512 / n;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const tone = ['#d9d0c0', '#cfc5b4', '#e2dacb', '#c8bfb0', '#d6c9b6'][Math.floor(r() * 5)];
+      const tone = paving[1 + Math.floor(r() * (paving.length - 1))];
       const ox = (y % 2) * s * 0.5, g2 = 3 + r() * 2;
       for (const wrap of [0, -512]) {
         c.fillStyle = tone;
@@ -332,49 +399,6 @@ export function pathMesh(paths: Path[]): THREE.Mesh {
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   m.receiveShadow = true;
   return m;
-}
-
-interface SkyUniforms { top: THREE.Color; mid: THREE.Color; low: THREE.Color; sun: THREE.Color; dir: { value: THREE.Vector3 }; night: { value: number } }
-
-function waterMaterial(sky: SkyUniforms, deep: string, alpha: number) {
-  return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false,
-    uniforms: { uTop: { value: sky.top }, uMid: { value: sky.mid }, uLow: { value: sky.low }, uSun: { value: sky.sun }, uDir: sky.dir, uNight: sky.night, uTime: shared.time, uDeep: { value: new THREE.Color(deep) }, uAlpha: { value: alpha } },
-    vertexShader: 'varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-    fragmentShader: /* glsl */ `
-      varying vec3 vW; uniform vec3 uTop,uMid,uLow,uSun,uDir,uDeep; uniform float uTime,uNight,uAlpha;
-      float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-      float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-      void main(){
-        vec3 v=normalize(cameraPosition-vW);
-        vec2 p=vW.xz;
-        float a=n(p*.9+vec2(uTime*.22,uTime*.1)), b=n(p*1.7-vec2(uTime*.16,-uTime*.2));
-        vec3 nn=normalize(vec3((a-.5)*.35,1.,(b-.5)*.35));
-        float fr=pow(1.-max(dot(v,nn),0.),2.2);
-        vec3 c=mix(uDeep*mix(1.,.35,uNight),mix(uMid,uTop,.35),clamp(.25+fr*.9,0.,1.));
-        float line=smoothstep(.03,.0,abs(a*b-.27))*.26;
-        c=mix(c,mix(vec3(1.),uLow,.4),line*(1.-uNight*.6));
-        float g=pow(max(dot(reflect(-v,nn),normalize(uDir)),0.),90.);
-        c+=uSun*g*.8;
-        gl_FragColor=vec4(c,clamp(uAlpha+fr*.35+line*.4,0.,1.));
-        #include <colorspace_fragment>
-      }`,
-  });
-}
-
-export function water(sky: SkyUniforms): THREE.Group {
-  const g = new THREE.Group();
-  const pond = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), waterMaterial(sky, '#2f7f86', 0.5));
-  pond.scale.set(POND.rx * 1.05, 1, POND.rz * 1.05);
-  pond.position.set(POND.x, POND.level, POND.z);
-  g.add(pond);
-  const paddy = waterMaterial(sky, '#7b8f6a', 0.55);
-  for (const p of PADDIES) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(p.x1 - p.x0, p.z1 - p.z0).rotateX(-Math.PI / 2), paddy);
-    m.position.set((p.x0 + p.x1) / 2, 0.08, (p.z0 + p.z1) / 2);
-    g.add(m);
-  }
-  return g;
 }
 
 /** Cánh hoa rơi quanh người chơi, tính hoàn toàn trên GPU. */
@@ -415,5 +439,3 @@ export class Petals {
   }
   update(p: THREE.Vector3, amount: number) { this.center.value.copy(p); this.amount.value = amount; }
 }
-
-export const plateauY = PLATEAU;

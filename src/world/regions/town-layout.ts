@@ -1,4 +1,6 @@
-import { noise2, smooth } from '../core/math';
+import { noise2, smooth } from '../../core/math';
+import { pathDist as distTo, type Path } from '../nature';
+import type { Area } from '../region';
 
 /**
  * Bản đồ thị trấn. Trục -Z là hướng bắc (núi Phú Sĩ), +Z là hướng nam (nhà ga).
@@ -18,7 +20,6 @@ export const PADDIES = [
 ];
 export const BAMBOO = { x: -38, z: -27, rx: 17, rz: 15 };
 
-export interface Path { w: number; pts: [number, number][] }
 export const PATHS: Path[] = [
   { w: 5.4, pts: [[0, 61], [0, -15.5]] },
   { w: 3, pts: [[-2, 9.5], [-47, 9.5]] },
@@ -29,7 +30,6 @@ export const PATHS: Path[] = [
   { w: 2.6, pts: [[48, -4], [54, -3], [57, 5]] },
 ];
 
-export interface Area { id: string; ja: string; kana: string; romaji: string; vi: string }
 const AREAS: (Area & { hit: (x: number, z: number) => boolean })[] = [
   { id: 'shrine', ja: '神社', kana: 'じんじゃ', romaji: 'Jinja', vi: 'Đền Inari', hit: (x, z) => z < -40 && Math.abs(x) < 26 },
   { id: 'torii', ja: '鳥居の道', kana: 'とりいのみち', romaji: 'Torii no michi', vi: 'Đường cổng torii', hit: (x, z) => z < -13 && Math.abs(x) < 9 },
@@ -77,20 +77,4 @@ export function groundAt(x: number, z: number): number {
 export const onBridge = (x: number, z: number) =>
   x > BRIDGE.x0 && x < BRIDGE.x1 && Math.abs(z - BRIDGE.z) <= BRIDGE.half + 0.02;
 
-function segDist(px: number, pz: number, a: [number, number], b: [number, number]) {
-  const dx = b[0] - a[0], dz = b[1] - a[1];
-  const t = Math.min(1, Math.max(0, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz)));
-  return Math.hypot(px - a[0] - dx * t, pz - a[1] - dz * t);
-}
-
-/** Khoảng cách tới mép đường gần nhất (âm nếu đang ở trên đường). */
-export function pathDist(x: number, z: number): number {
-  let best = Infinity;
-  for (const p of PATHS)
-    for (let i = 1; i < p.pts.length; i++)
-      best = Math.min(best, segDist(x, z, p.pts[i - 1], p.pts[i]) - p.w / 2);
-  return best;
-}
-
-export const inRect = (r: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number, pad = 0) =>
-  x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
+export const pathDist = (x: number, z: number) => distTo(PATHS, x, z);

@@ -103,6 +103,7 @@ kbd:first-child { margin-left: 0; }
 #stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: #fff; }
 body.busy #hud > :not(#bar), body.busy #touch { visibility: hidden; }
 body.busy #bar button { display: none; }
+body.scenic #hud, body.scenic #toasts { visibility: hidden; }
 @media (pointer: coarse) {
   #keys, #label kbd, #btn-garden kbd { display: none; }
   #touch { display: block; position: absolute; right: calc(20px + var(--r)); bottom: calc(28px + var(--b)); }
@@ -198,6 +199,68 @@ body.busy #bar button { display: none; }
 .quiz .bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; margin: 14px 0; }
 .quiz .bar i { display: block; height: 100%; background: var(--shu); transition: width .3s; }
 
+/* ——— Nhóm từ vựng, album, tuyến tàu ——— */
+.sheet h3 { margin: 22px 0 10px; font-size: 18px; font-weight: 800; }
+.groups details { border-top: 2px solid var(--line); }
+.groups summary { cursor: pointer; padding: 12px 0; font-weight: 800; font-size: 17px; min-height: 48px; }
+.groups summary em { float: right; font-style: normal; color: var(--soft); font-size: 15px; }
+.groups .words { margin: 0 0 14px; }
+.album { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.album figure { margin: 0; background: #fff; border: 1px solid var(--line); padding: 8px 8px 6px; box-shadow: 0 3px 10px rgb(26 33 66 / .12); }
+.album img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.album figcaption { font-size: 14px; font-weight: 700; padding-top: 6px; }
+.line { list-style: none; margin: 0; padding: 0; }
+ol.line { display: block; padding-right: 0; }
+ol.line li { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 0 14px 38px; }
+ol.line li::before { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 9px; background: var(--sakura); }
+ol.line li:first-child::before { top: 34px; } ol.line li:last-child::before { bottom: calc(100% - 34px); }
+ol.line li::after { content: ""; position: absolute; left: 4px; top: 22px; width: 23px; height: 23px; border-radius: 50%; background: #fff; border: 6px solid var(--ink); }
+ol.line .here::after { border-color: var(--shu); background: var(--shu); box-shadow: 0 0 0 4px #fbd9d4; }
+ol.line b { font-size: 23px; font-weight: 800; line-height: 1.6; } ol.line strong { display: block; font-size: 16px; }
+ol.line p { margin: 2px 0; font-size: 15px; font-weight: 500; line-height: 1.4; } ol.line small { color: var(--soft); font-weight: 700; }
+ol.line .primary { flex: none; min-width: 74px; } ol.line em { flex: none; font-style: normal; font-weight: 800; color: var(--shu); font-size: 14px; max-width: 74px; text-align: center; }
+.pick { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); font-weight: 700; }
+.pick small { display: block; color: var(--soft); font-weight: 500; } .pick > div { display: flex; gap: 6px; }
+
+/* ——— Ngắm cảnh ——— */
+#scene { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px; padding: 60px calc(24px + var(--r)) calc(22px + var(--b)) calc(24px + var(--l)); background: linear-gradient(transparent, rgb(12 16 40 / .72)); color: #fff; pointer-events: none; animation: fade .8s; }
+#scene > * { pointer-events: auto; }
+@keyframes fade { from { opacity: 0; } }
+#scene .caption { display: flex; gap: 14px; align-items: center; } #scene p { margin: 0; } #scene .ja { font-size: 27px; line-height: 1.6; } #scene rt, #trip rt { color: #ffd6df; }
+#scene .romaji { color: #ffc9d5; } #scene .vi { color: #fff; }
+#scene .speak { background: rgb(255 255 255 / .2); }
+#scene .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-weight: 700; }
+.times { display: flex; background: rgb(12 16 40 / .6); border-radius: 10px; padding: 4px; }
+.times button { position: relative; min-width: 50px; height: 44px; border-radius: 8px; padding: 0 8px; }
+.times button[aria-pressed=true] { background: #fff; color: var(--ink); }
+.times i { position: absolute; left: 50%; bottom: 4px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--sakura); }
+.times button[aria-pressed=true] i { background: var(--shu); }
+#flash { position: fixed; inset: 0; background: #fff; z-index: 45; pointer-events: none; opacity: 0; } #flash.go { animation: flash .45s; }
+@keyframes flash { from { opacity: .95; } to { opacity: 0; } }
+#film { position: fixed; left: calc(28px + var(--l)); right: calc(28px + var(--r)); bottom: calc(30px + var(--b)); z-index: 15; display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; pointer-events: none; }
+#film button { pointer-events: auto; } #film .ekimei { animation: rise2 .9s .3s both; }
+@keyframes rise2 { from { transform: translateY(26px); opacity: 0; } }
+.ekimei.big { padding: 14px 34px 10px; } .ekimei.big b { font-size: clamp(34px, 6vw, 58px); } .ekimei.big span, .ekimei.big em { font-size: 16px; } .ekimei.big i { height: 13px; margin: 9px -34px 7px; }
+#label .zekkei { display: inline-block; background: var(--shu); color: #fff; border-radius: 6px; padding: 0 9px; font-size: 16px; margin-right: 6px; }
+
+/* ——— Trên tàu và trong thang máy ——— */
+#trip { position: fixed; inset: 0; z-index: 35; display: grid; place-content: center; justify-items: center; gap: 24px; padding: 24px; background: #232a4d; color: #fff; text-align: center; transition: opacity .6s; animation: fade .35s; }
+#trip.gone { opacity: 0; pointer-events: none; }
+#trip .notice p { margin: 0; } #trip .ja { font-size: clamp(22px, 4.4vw, 36px); } #trip .romaji { color: #ffc9d5; } #trip .vi { color: #dfe5fb; }
+#trip .window { position: relative; width: min(860px, 90vw); height: min(400px, 46vh); border: 14px solid #e9dcc0; border-radius: 30px; overflow: hidden; background: linear-gradient(var(--a), var(--m) 60%, var(--z)); box-shadow: inset 0 0 0 5px #b9a787; --a: #5f9fd0; --m: #bcdcea; --z: #ffe0cc; --hill: #7fa99b; --field: #9cbd63; }
+#trip[data-sky="1"] .window { --a: #2c79c2; --m: #7dbde4; --z: #dcf0f3; } #trip[data-sky="2"] .window { --a: #3b4a92; --m: #e0808c; --z: #ffbd78; --hill: #6a5a86; --field: #5f6a56; } #trip[data-sky="3"] .window { --a: #0a1230; --m: #1b2d62; --z: #4a5b94; --hill: #22305f; --field: #1d2a4a; }
+#trip .window i { position: absolute; left: 0; bottom: 0; }
+#trip .sun { left: 70% !important; bottom: 58% !important; width: 58px; height: 58px; border-radius: 50%; background: #fff6df; }
+#trip .far, #trip .mid, #trip .near, #trip .poles { width: 300%; height: 100%; background-repeat: repeat-x; background-position: left bottom; will-change: transform; }
+#trip .far { background-image: radial-gradient(ellipse 260px 120px at 50% 100%, var(--hill) 99%, transparent), radial-gradient(ellipse 190px 170px at 20% 100%, var(--hill) 99%, transparent); background-size: 520px 100%; opacity: .55; animation: run 26s linear infinite; }
+#trip .mid { background-image: radial-gradient(ellipse 150px 84px at 40% 100%, #f4b8c8 98%, transparent), radial-gradient(ellipse 120px 62px at 82% 100%, #f7cbd6 98%, transparent); background-size: 430px 100%; animation: run 9s linear infinite; }
+#trip .near { height: 12% !important; background: var(--field); }
+#trip .poles { background-image: linear-gradient(90deg, #4b3f3c 9px, transparent 0), linear-gradient(transparent 21%, #4b3f3c 21% 22.4%, transparent 0); background-size: 620px 100%, 100% 100%; animation: run2 1.9s linear infinite; }
+@keyframes run { to { transform: translateX(-33.33%); } } @keyframes run2 { to { transform: translateX(-620px); } }
+#trip .lift { position: relative; width: 150px; height: 210px; border: 10px solid #b9c0d6; border-radius: 10px; overflow: hidden; background: repeating-linear-gradient(#ffe9b5 0 18px, #333c6b 18px 62px); animation: lift 1s linear infinite; }
+@keyframes lift { to { background-position: 0 186px; } }
+#trip .lift i { position: absolute; top: 0; bottom: 0; width: 6px; left: 50%; margin-left: -3px; background: #b9c0d6; } #trip .lift i + i { display: none; }
+
 /* ——— Thông báo ——— */
 #toasts { position: fixed; left: 50%; top: calc(86px + var(--t)); transform: translateX(-50%); z-index: 40; display: grid; justify-items: center; gap: 8px; pointer-events: none; width: min(460px, calc(100vw - 32px)); }
 .toast { background: var(--ink); color: #fff; font-weight: 700; border-radius: 10px; padding: 10px 18px; box-shadow: var(--shadow); animation: swap .3s; text-align: center; }
@@ -224,7 +287,8 @@ body.busy #bar button { display: none; }
   #quest { max-width: 200px; padding: 6px 11px 6px 8px; }
   #quest b { font-size: 14px; }
   #bar { right: calc(10px + var(--r)); top: calc(10px + var(--t)); gap: 6px; display: grid; grid-template-columns: repeat(2, auto); justify-items: stretch; }
-  #petals { grid-column: 1 / -1; height: 40px; }
+  #petals { height: auto; }
+  #scene { padding: 50px 14px calc(12px + var(--b)); gap: 10px; } #scene .ja { font-size: 21px; } #film { left: 14px; right: 14px; bottom: calc(16px + var(--b)); } .ekimei.big { padding: 10px 18px 8px; } .ekimei.big i { margin: 7px -18px 6px; }
   #bar button { min-width: 58px; height: 50px; padding: 0 6px; }
   #bar button b { font-size: 15px; }
   #talk, #card { bottom: calc(10px + var(--b)); width: calc(100vw - 20px); }
@@ -237,4 +301,4 @@ body.busy #bar button { display: none; }
   #title { gap: 10px; } #title h1 { font-size: 46px; } #creator p { display: none; }
   #creator { padding: 12px 16px; gap: 8px; } #creator-rows { gap: 5px; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01s !important; transition-duration: .01s !important; } .big-stamp i { animation-duration: 1.7s !important; animation-timing-function: steps(1); } }
+@media (prefers-reduced-motion: reduce) { #trip .window i, #trip .lift { animation: none !important; } *, *::after { animation-duration: .01s !important; transition-duration: .01s !important; } .big-stamp i { animation-duration: 1.7s !important; animation-timing-function: steps(1); } }

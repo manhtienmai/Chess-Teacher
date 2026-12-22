@@ -1,14 +1,21 @@
 import type { Look } from '../characters/avatar';
+import type { RegionId } from '../world/regions';
 
-export type StampId = 'eki' | 'men' | 'ike' | 'sha';
-export const STAMPS: { id: StampId; mark: string; vi: string; npc: string }[] = [
-  { id: 'eki', mark: '駅', vi: 'Nhà ga', npc: 'hana' },
-  { id: 'men', mark: '麺', vi: 'Quán mì', npc: 'kenji' },
-  { id: 'ike', mark: '池', vi: 'Ao cá chép', npc: 'sora' },
-  { id: 'sha', mark: '社', vi: 'Đền Inari', npc: 'kannushi' },
+export type StampId = 'eki' | 'men' | 'ike' | 'sha' | 'fuji' | 'tera' | 'tawa' | 'sumida';
+export const STAMPS: { id: StampId; mark: string; vi: string; region: RegionId }[] = [
+  { id: 'eki', mark: '駅', vi: 'Nhà ga', region: 'town' },
+  { id: 'men', mark: '麺', vi: 'Quán mì', region: 'town' },
+  { id: 'ike', mark: '池', vi: 'Ao cá chép', region: 'town' },
+  { id: 'sha', mark: '社', vi: 'Đền Inari', region: 'town' },
+  { id: 'fuji', mark: '富', vi: 'Hồ Kawaguchi', region: 'fuji' },
+  { id: 'tera', mark: '寺', vi: 'Chùa Sakura', region: 'temple' },
+  { id: 'tawa', mark: '塔', vi: 'Tháp Tokyo', region: 'tower' },
+  { id: 'sumida', mark: '空', vi: 'Skytree', region: 'skytree' },
 ];
+export const TOWN_STAMPS = STAMPS.filter((s) => s.region === 'town').map((s) => s.id);
 
 export interface Decor { type: string; x: number; z: number; ry: number }
+export type Graphics = 'auto' | 'high' | 'low';
 export interface SaveData {
   name: string;
   look: Look;
@@ -17,13 +24,18 @@ export interface SaveData {
   /** Mức nhớ của từng từ: 0 mới gặp … 3 đã thuộc. */
   words: Record<string, number>;
   stamps: StampId[];
-  bell: 'none' | 'asked' | 'rung';
+  flags: Record<string, boolean>;
   finale: boolean;
   decor: Decor[];
-  settings: { romaji: boolean; furigana: boolean; voice: boolean; music: boolean };
+  /** Vùng đang ở và các vùng đã tới. */
+  region: RegionId;
+  visited: RegionId[];
+  /** Các điểm ngắm cảnh đã mở. */
+  views: string[];
+  settings: { romaji: boolean; furigana: boolean; voice: boolean; music: boolean; graphics: Graphics };
 }
 
-const KEY = 'sakura-machi:v1';
+const KEY = 'sakura-machi:v1', ALBUM = 'sakura-machi:album';
 
 export const fresh = (): SaveData => ({
   name: '',
@@ -32,10 +44,13 @@ export const fresh = (): SaveData => ({
   petals: 20,
   words: {},
   stamps: [],
-  bell: 'none',
+  flags: {},
   finale: false,
   decor: [],
-  settings: { romaji: true, furigana: true, voice: true, music: true },
+  region: 'town',
+  visited: [],
+  views: [],
+  settings: { romaji: true, furigana: true, voice: true, music: true, graphics: 'auto' },
 });
 
 export function load(): SaveData {
@@ -43,8 +58,13 @@ export function load(): SaveData {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;
-    const d = JSON.parse(raw) as Partial<SaveData>;
-    return { ...base, ...d, look: { ...base.look, ...d.look }, settings: { ...base.settings, ...d.settings } };
+    const d = JSON.parse(raw) as Partial<SaveData> & { bell?: string };
+    const out = { ...base, ...d, look: { ...base.look, ...d.look }, settings: { ...base.settings, ...d.settings }, flags: { ...d.flags } };
+    // Bản đầu tiên lưu trạng thái chuông đền riêng
+    if (d.bell === 'asked' || d.bell === 'rung') out.flags['bell:asked'] = true;
+    if (d.bell === 'rung') out.flags['bell:rung'] = true;
+    if (out.started && !out.visited.length) out.visited = ['town'];
+    return out;
   } catch {
     return base; // trình duyệt chặn lưu trữ hoặc dữ liệu hỏng: chơi lại từ đầu
   }
@@ -54,6 +74,14 @@ export function store(d: SaveData) {
   try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* chế độ riêng tư: bỏ qua */ }
 }
 
+/** Bưu ảnh đã chụp: mã điểm ngắm → ảnh JPEG nhỏ. Lưu riêng để không làm nặng tiến trình. */
+export function loadAlbum(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(ALBUM) ?? '{}') as Record<string, string>; } catch { return {}; }
+}
+export function storeAlbum(a: Record<string, string>) {
+  try { localStorage.setItem(ALBUM, JSON.stringify(a)); } catch { /* hết chỗ: ảnh vẫn xem được trong phiên này */ }
+}
+
 export function wipe() {
-  try { localStorage.removeItem(KEY); } catch { /* như trên */ }
+  try { localStorage.removeItem(KEY); localStorage.removeItem(ALBUM); } catch { /* như trên */ }
 }

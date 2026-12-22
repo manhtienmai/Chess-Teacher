@@ -1,4 +1,5 @@
 import { plain } from '../learning/japanese';
+import type { Ambience, Cue } from '../world/region';
 
 /**
  * Âm thanh tổng hợp hoàn toàn bằng Web Audio (không cần tải file),
@@ -45,23 +46,54 @@ export class Sound {
     conv.buffer = ir;
     this.wet = c.createGain(); this.wet.gain.value = 0.35; this.wet.connect(conv); conv.connect(this.out);
     this.musicGain = c.createGain(); this.musicGain.gain.value = 0.5; this.musicGain.connect(this.out); this.musicGain.connect(this.wet);
-    this.wind();
+    this.beds();
+    this.ambience(this.levels);
     this.nextNote = c.currentTime + 1;
     this.timer = window.setInterval(() => this.schedule(), 200);
     document.addEventListener('visibilitychange', () => { if (document.hidden) void c.suspend(); else void c.resume(); });
   }
   stop() { clearInterval(this.timer); }
 
-  private wind() {
-    const c = this.ctx!, b = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = b.getChannelData(0);
-    let v = 0;
-    for (let i = 0; i < d.length; i++) { v = v * 0.985 + (Math.random() * 2 - 1) * 0.015; d[i] = v * 5; }
-    const s = c.createBufferSource(); s.buffer = b; s.loop = true;
-    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.5;
-    const g = c.createGain(); g.gain.value = 0.05;
-    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.03;
-    lfo.connect(lg).connect(g.gain); lfo.start();
-    s.connect(f).connect(g).connect(this.out); s.start();
+  private levels: Ambience = { wind: 1 };
+  private bed: Partial<Record<keyof Ambience, GainNode>> = {};
+  /** Đổi tiếng nền theo vùng: gió, nước, phố xá, chim, côn trùng đêm. */
+  ambience(a: Ambience) {
+    this.levels = a;
+    if (!this.ctx) return;
+    const top: Record<keyof Ambience, number> = { wind: 0.055, water: 0.07, city: 0.075, birds: 1, insects: 1 };
+    for (const k of ['wind', 'water', 'city'] as const) this.bed[k]?.gain.setTargetAtTime((a[k] ?? 0) * top[k], this.ctx.currentTime, 1.2);
+  }
+
+  private beds() {
+    const c = this.ctx!, make = (key: keyof Ambience, smoothing: number, type: BiquadFilterType, hz: number, q: number, lfoHz: number, depth: number) => {
+      const b = c.createBuffer(1, c.sampleRate * 5, c.sampleRate), d = b.getChannelData(0);
+      let v = 0;
+      for (let i = 0; i < d.length; i++) { v = v * smoothing + (Math.random() * 2 - 1) * (1 - smoothing); d[i] = v * 5; }
+      for (let i = 0; i < 2000; i++) { const t = i / 2000; d[i] = d[i] * t + d[d.length - 2000 + i] * (1 - t); } // nối vòng êm
+      const s = c.createBufferSource(); s.buffer = b; s.loop = true;
+      const f = c.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = q;
+      const swell = c.createGain(); swell.gain.value = 1 - depth / 2;
+      const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = lfoHz; lg.gain.value = depth / 2;
+      lfo.connect(lg).connect(swell.gain); lfo.start();
+      const g = c.createGain(); g.gain.value = 0;
+      s.connect(f).connect(swell).connect(g).connect(this.out); s.start();
+      this.bed[key] = g;
+    };
+    make('wind', 0.985, 'bandpass', 420, 0.5, 0.07, 1);
+    make('water', 0.6, 'bandpass', 900, 0.4, 0.13, 0.7);
+    make('city', 0.995, 'lowpass', 260, 0.3, 0.05, 0.5);
+    // Chim hót và dế đêm: những tiếng rời rạc, không phải tiếng nền
+    window.setInterval(() => {
+      if (c.state !== 'running') return;
+      if (!this.night && Math.random() < 0.3 * (this.levels.birds ?? 0)) this.chirp();
+      if (this.night && Math.random() < 0.55 * (this.levels.insects ?? 0)) for (let i = 0; i < 3; i++) this.tone(4100 + Math.random() * 60, 0.06, 0.012, 'triangle', i * 0.09);
+    }, 900);
+  }
+  /** Chim chích bụi: ホーホケキョ. */
+  private chirp() {
+    if (Math.random() < 0.35) { this.tone(1500, 0.75, 0.028, 'sine', 0, 1.02); this.tone(2100, 0.1, 0.035, 'sine', 0.8, 1.5); this.tone(3000, 0.09, 0.035, 'sine', 0.92, 0.75); this.tone(2300, 0.2, 0.03, 'sine', 1.03, 0.7); return; }
+    const n = 2 + Math.floor(Math.random() * 3), hz = 2600 + Math.random() * 1200;
+    for (let i = 0; i < n; i++) this.tone(hz * (1 + Math.random() * 0.15), 0.07, 0.022, 'sine', i * 0.11, 1.35);
   }
 
   /** Dây đàn koto theo thuật toán Karplus–Strong. */
@@ -123,6 +155,15 @@ export class Sound {
   tap() { this.tone(620, 0.07, 0.06, 'triangle'); }
   stamp() { this.noise(0.16, 0.9, 500); this.tone(95, 0.22, 0.4, 'sine', 0, 0.6); }
   bell() { for (const [m, v] of [[1, 0.2], [2.76, 0.12], [5.4, 0.07], [8.9, 0.04]]) { this.tone(660 * m, 1.8 / m + 0.3, v); this.tone(655 * m, 1.6 / m + 0.3, v * 0.7, 'sine', 0.24); } }
+  /** Đại hồng chung: tiếng trầm ngân dài. */
+  bonsho() { for (const [m, v, d] of [[1, 0.42, 7], [1.51, 0.12, 4.5], [2.02, 0.16, 4], [2.74, 0.09, 2.6], [4.1, 0.05, 1.4]]) { this.tone(98 * m, d, v); this.tone(98.9 * m, d * 0.9, v * 0.5); } this.noise(0.12, 0.35, 420); }
+  chime() { [659, 784, 988, 1319].forEach((f, i) => this.tone(f, 0.55, 0.1, 'sine', i * 0.16)); }
+  horn() { this.tone(311, 0.9, 0.09, 'sawtooth'); this.tone(392, 0.9, 0.07, 'sawtooth'); }
+  splash() { this.noise(0.5, 0.25, 1400); }
+  shutter() { this.noise(0.035, 0.5, 5000); setTimeout(() => this.noise(0.05, 0.35, 3500), 70); }
+  /** Tiếng tàu chạy qua mối nối ray: gọi khi đang di chuyển giữa các ga. */
+  rail(seconds: number) { for (let t = 0.2; t < seconds; t += 0.62) setTimeout(() => { this.noise(0.09, 0.28, 240); setTimeout(() => this.noise(0.09, 0.2, 240), 130); }, t * 1000); }
+  cue(c: Cue) { ({ bell: () => this.bell(), bonsho: () => this.bonsho(), meow: () => this.meow(), train: () => this.horn(), chime: () => this.chime(), splash: () => this.splash(), horn: () => this.horn() })[c](); }
   boom() { this.noise(1.1, 0.32, 260); }
   meow() { this.tone(620, 0.36, 0.1, 'sawtooth', 0, 1.35); this.tone(830, 0.3, 0.07, 'sawtooth', 0.2, 0.7); }
   step(wood: boolean) { this.noise(0.05, wood ? 0.09 : 0.05, wood ? 900 : 1500); }
