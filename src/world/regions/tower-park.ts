@@ -6,13 +6,14 @@ import type { Stander } from '../crowd';
 import { FONT, Kit, shared } from '../kit';
 import { Flora, inRect, type TreeSpot } from '../nature';
 import * as P from '../props';
+import type { TokyoTower } from '../landmarks/tokyo-tower';
 import type { Sky } from '../sky';
 import * as T from '../temple-kit';
 import { DUSK_GRASS, type Glow } from './tower-ground';
-import { AXIS, POND, RISE, STEPS, TOWER_AT, height, inCourt, inPit, onRoad, pathDist, pondDist, streamDist } from './tower-layout';
+import { APRON, AXIS, POND, RISE, STEPS, TOWER_AT, height, inCourt, inPit, onRoad, pathDist, pondDist, streamDist } from './tower-layout';
 import type { Cloth } from './tower-life';
 import { bench, boulder } from './tower-props';
-import { greenery, hedges, shrubs, type GreenSpot, type HedgeRun } from './tower-trees';
+import { aloftCrowns, greenery, hedges, shrubs, type GreenSpot, type HedgeRun } from './tower-trees';
 
 const EASTW = -Math.PI / 2, WESTW = Math.PI / 2;
 
@@ -67,7 +68,7 @@ function duskGrass(m: THREE.Material, sky: Sky) {
   m.onBeforeCompile = (s, r) => { base(s, r); s.uniforms.uGlow = shared.glow; s.uniforms.uNightK = sky.colors.night; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlow,uNightK;').replace('#include <color_fragment>', `#include <color_fragment>\n{ ${DUSK_GRASS} }`); };
 }
 
-export function planting(scene: THREE.Scene, sky: Sky, blocked: (x: number, z: number, pad: number) => boolean, lite: boolean): { posts: { x: number; z: number; r: number }[]; tufts: THREE.Group } {
+export function planting(scene: THREE.Scene, sky: Sky, blocked: (x: number, z: number, pad: number) => boolean, lite: boolean): { posts: { x: number; z: number; r: number }[]; tufts: THREE.Group; trees: THREE.Object3D[]; /** Tán khối thay cho tán thẻ lá khi nhìn từ đài quan sát. */ aloft: (up: boolean) => void } {
   const posts: { x: number; z: number; r: number }[] = [], f = new Flora(height), tufts = new Flora(height), g = new Flora(height), r = rng(77);
   for (const m of [f.leafMaterial(1), f.leafMaterial(1.7)]) { litBlossom(m); const b = m.onBeforeCompile; m.onBeforeCompile = (s, q) => { s.uniforms.uGlow = shared.glow; b(s, q); }; }
   // Cây đứng xa mọi lối đi dùng bản ít lá
@@ -102,14 +103,16 @@ export function planting(scene: THREE.Scene, sky: Sky, blocked: (x: number, z: n
     if (!bank && !glen && d > 2.2 && p > 1.35 && !(x > 100)) continue; if (inCourt(x, z) && x > -30) continue; if (x > 44 && x < 64 && z > 6 || Math.hypot(x - 42, z - 2) < 9 || Math.hypot(x - 39, z - 18) < 7) continue;
     bush.push({ x, z, s: 0.85 + r() * 0.7, tint: (bank || glen) && noise2(x * 0.12, 3) > 0.45 ? ['#ee7fa6', '#e8628f', '#f6a6c1'][i % 3] : undefined });
   }
-  shrubs(g, bush, sky);
-  const bare = (x: number, z: number) => inCourt(x, z) || x < -36.9 && z > 5 && z < 42 || x > 44.5 && x < 59.5 && z < -54 && z > -62 || pathDist(x, z) < 0.15 || pondDist(x, z) < 1.12 || streamDist(x, z) < 2.6 || onRoad(x, z, 0.1) || blocked(x, z, 0.1) || inPit(x, z, 0.6) || Math.abs(x - STEPS.x) < STEPS.w / 2 + 0.3 && z < STEPS.z0 && z > STEPS.z1, q = lite ? 0.5 : 1;
+  shrubs(g, bush.filter((t) => !inRect(APRON, t.x, t.z, 0.8)), sky);
+  const bare = (x: number, z: number) => inCourt(x, z) || inRect(APRON, x, z, 0.1) || x < -36.9 && z > 5 && z < 42 || x > 44.5 && x < 59.5 && z < -54 && z > -62 || pathDist(x, z) < 0.15 || pondDist(x, z) < 1.12 || streamDist(x, z) < 2.6 || onRoad(x, z, 0.1) || blocked(x, z, 0.1) || inPit(x, z, 0.6) || Math.abs(x - STEPS.x) < STEPS.w / 2 + 0.3 && z < STEPS.z0 && z > STEPS.z1, q = lite ? 0.5 : 1;
   tufts.meadow(4600 * q, { x0: 34, x1: 109, z0: -61, z1: 150 }, bare, { flowers: 0.3 }); tufts.meadow(1300 * q, { x0: -44, x1: 34, z0: -61, z1: 62 }, bare, { flowers: 0.24 }); tufts.meadow(900 * q, { x0: -44, x1: -8, z0: -128, z1: -76 }, bare, { flowers: 0.2 });
   // Dải hoa thấp ven lối đi
   tufts.meadow(1500 * q, { x0: -36, x1: 92, z0: -44, z1: 146 }, (x, z) => pathDist(x, z) > 1.5 || bare(x, z), { flowers: 0.95 });
   tufts.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !m.userData.co) { m.userData.co = true; duskGrass(m, sky); } });
   scene.add(f.group, g.group, tufts.group, hedges([{ from: [110, 150], to: [110, -60.8] }, { from: [-44.5, -35], to: [-44.5, -60.8] }], height, sky));
-  return { posts, tufts: tufts.group };
+  const pink = new THREE.MeshLambertMaterial({ vertexColors: true, color: '#ffeaee' }), leaf = new THREE.MeshLambertMaterial({ vertexColors: true, color: '#d9dccb' }); litBlossom(pink); const lit = pink.onBeforeCompile; pink.onBeforeCompile = (s, q) => { s.uniforms.uGlow = shared.glow; lit(s, q); };
+  const far = [aloftCrowns(f, pink), aloftCrowns(g, leaf)], crowns = new THREE.Group(); for (const q of far) crowns.add(...q.solid); scene.add(crowns);
+  return { posts, tufts: tufts.group, trees: [...f.group.children, ...g.group.children], aloft: (up) => { crowns.visible = up; for (const q of far) for (const o of q.cards) o.visible = !up; } };
 }
 
 // ——— Ao ———
@@ -122,6 +125,49 @@ export function pond(sky: Sky): { near: Water; far: Water } {
   // Từ trên cao: không soi bóng thật, nhưng vẫn mang màu trời thay vì một đĩa xanh két
   const u = far.material.uniforms; (u.uDeep.value as THREE.Color).set('#4a6470'); u.uMirror.value = 1.9; u.uRipple.value = 0.5;
   return { near, far };
+}
+/**
+ * Bóng nước vẽ sẵn cho mức đồ hoạ Nhẹ, khi mặt ao không soi được cảnh thật: thân dưới của tháp và hàng cây bờ bắc lật ngược, phủ lên mặt nước.
+ * Độ sâu tính tại chỗ tia nhìn chạm mặt ao, nên bờ đá, cỏ và người vẫn che đúng phần bóng phía sau.
+ */
+export function paintedPond(tower: TokyoTower, trees: THREE.Object3D[]): THREE.Group {
+  const group = new THREE.Group(), made = new Map<THREE.Material, THREE.Material>(); group.name = 'bong-nuoc'; group.visible = false; group.position.y = 2 * POND.level; group.scale.y = -1;
+  const wet = (m: THREE.MeshLambertMaterial) => {
+    if (made.has(m)) return made.get(m)!;
+    const w = new THREE.MeshLambertMaterial({ vertexColors: true, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: m.fog, transparent: true, depthWrite: false }), base = m.onBeforeCompile.bind(m), key = `bong:${m.customProgramCacheKey()}`;
+    made.set(m, w); w.userData.keep = true; w.customProgramCacheKey = () => key;
+    w.onBeforeCompile = (s, r) => {
+      base(s, r); s.uniforms.uClock = shared.time;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPond; uniform float uClock;')
+        .replace('#include <normal_vertex>', 'vec3 upright = inverseTransformDirection(transformedNormal, viewMatrix); upright.y = -upright.y; transformedNormal = (viewMatrix * vec4(upright, 0.)).xyz; // ánh sáng của vật thật, không phải của vật lộn ngược\n#include <normal_vertex>')
+        .replace('#include <project_vertex>', `
+        vec4 pondP = vec4(transformed, 1.);
+        #ifdef USE_INSTANCING
+          pondP = instanceMatrix * pondP;
+        #endif
+        pondP = modelMatrix * pondP; pondP.x += (sin(pondP.y * .23 + uClock * 1.1) + .6 * sin(pondP.y * .61 - uClock * 1.7)) * .004 * distance(cameraPosition, pondP.xyz);
+        vPond = pondP.xyz; vec4 mvPosition = viewMatrix * pondP; gl_Position = projectionMatrix * mvPosition;`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vPond; uniform mat4 projectionMatrix; uniform float uClock;
+        float rh(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        float rn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(rh(i),rh(i+vec2(1,0)),f.x),mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x),f.y); }`)
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        float rise=cameraPosition.y-(${POND.level.toFixed(2)}); vec3 hit=mix(cameraPosition,vPond,clamp(rise/max(cameraPosition.y-vPond.y,.01),0.,1.)); vec4 hitP=projectionMatrix*viewMatrix*vec4(hit,1.); gl_FragDepth=clamp(hitP.z/hitP.w*.5+.5,0.,1.);
+        float wave=rn(hit.xz*vec2(1.3,4.2)+uClock*vec2(.2,.5))*.6+rn(hit.xz*vec2(3.1,9.)-uClock*.4)*.4;
+        gl_FragColor.a=mix(.5,.92,pow(1.-max(normalize(cameraPosition-hit).y,0.),3.))*mix(.68,1.,smoothstep(.25,.6,wave));`);
+    };
+    return w;
+  };
+  for (const o of tower.steel.slice(0, 2)) { const m = new THREE.Mesh(o.geometry, wet(o.material as THREE.MeshLambertMaterial)); m.position.set(TOWER_AT.x, TOWER_AT.y, TOWER_AT.z); m.renderOrder = 3; group.add(m); }
+  // Chỉ những cây mà mặt ao thật sự soi tới
+  const kinds = new Map<THREE.BufferGeometry, { m: THREE.MeshLambertMaterial; at: THREE.Matrix4[]; tint: THREE.Color[] }>();
+  for (const o of trees) if (o instanceof THREE.InstancedMesh) for (let i = 0; i < o.count; i++) {
+    const at = new THREE.Matrix4(); o.getMatrixAt(i, at); const x = at.elements[12], z = at.elements[14]; if (z > -8 || z < -60 || Math.abs(x - POND.x) > 44) continue;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); if (o.geometry.boundingBox!.max.y < 2) break; // bụi thấp
+    const k = kinds.get(o.geometry) ?? kinds.set(o.geometry, { m: o.material as THREE.MeshLambertMaterial, at: [], tint: [] }).get(o.geometry)!; k.at.push(at); if (o.instanceColor) { const c = new THREE.Color(); o.getColorAt(i, c); k.tint.push(c); }
+  }
+  for (const [g, k] of kinds) { const m = new THREE.InstancedMesh(g, wet(k.m), k.at.length); k.at.forEach((q, i) => m.setMatrixAt(i, q)); k.tint.forEach((c, i) => m.setColorAt(i, c)); m.computeBoundingSphere(); m.renderOrder = 4; group.add(m); }
+  return group;
 }
 /** Đá xếp quanh bờ, đèn đá tuyết, hoa diên vĩ. */
 function pondEdge(k: Kit) {
@@ -188,8 +234,11 @@ export function parkStone(k: Kit): { stair: T.Stair } {
   pondEdge(k); k.block(0.8, 211, 110, 44.6, 1.1); k.block(0.8, 26, -44.5, -48, 3.2);
   k.at(32.4, height(32.4, -1.4), -1.4, 0, () => T.stoneLantern(k, 'yukimi', { s: 1.25, pool: false })); k.at(65, height(65, -27.5), -27.5, 0, () => T.stoneLantern(k, 'yukimi', { s: 1.1, seed: 4, pool: false }));
   const slope = (_x: number, z: number) => (RISE * (STEPS.z0 - z)) / (STEPS.z0 - STEPS.z1);
+  // Lớp đá sẫm lót dưới bậc: khe giữa các phiến không để lọt cỏ xanh
+  const run = STEPS.z0 - STEPS.z1, lean = Math.atan(RISE / run); k.boxr('#6f695f', STEPS.w, 0.1, run / Math.cos(lean), STEPS.x, RISE / 2 - 0.09, (STEPS.z0 + STEPS.z1) / 2, lean);
   const stair = T.stoneStair(k, { from: [STEPS.x, STEPS.z0], to: [STEPS.x, STEPS.z1], height: slope, w: STEPS.w, rail: 'sides', railColor: '#c9ccc8', moss: 0.35 });
   for (const e of [-1, 1]) k.at(STEPS.x + e * (STEPS.w / 2 + 0.9), 0, STEPS.z0 + 1.2, 0, () => T.stoneLantern(k, 'tachi', { seed: 5 + e, s: 0.95 }));
+  const { x0, x1, z0, z1 } = APRON; k.box('#aaa396', x1 - x0 + 0.22, 0.1, 0.22, AXIS, -0.02, z1); for (const x of [x0, x1]) k.box('#aaa396', 0.22, 0.12, z1 - z0, x, -0.02, (z0 + z1) / 2);
   return { stair };
 }
 
@@ -199,6 +248,8 @@ export const PLAZA_HEDGES: HedgeRun[] = [{ from: [3.5, -128.6], to: [21.5, -128.
 const POLES = [[24, 1], [27.4, 0], [76.6, 2], [80, 1]] as const, POLE_Z = -100.5;
 /** Cờ trước cửa tháp: quốc kỳ, cờ tháp 333 m và cờ lễ hội hoa, cùng bay một chiều gió với đàn cá. */
 export const FLAGS: Cloth[] = POLES.map(([x, cell], i) => ({ at: [x + 0.08, TOWER_AT.y + 8.9, POLE_Z], dir: [1, -0.22], w: 2.25, h: 1.45, cell, kind: 'flag', seed: i * 1.7 }));
+/** Dãy quầy ăn vặt, mặt quầy quay ra quảng trường. */
+export const STALLS = [[26.6, -91.4, 'sweets'], [30.9, -91.8, 'charms'], [22.3, -91, 'dango'], [18, -90.6, 'senbei']] as const;
 export function plaza(k: StreetKit) {
   const Y = TOWER_AT.y + 0.03, at = (x: number, z: number, ry: number, fn: () => void) => k.at(x, Y, z, ry, fn);
   for (const { from: [ax, az], to: [bx, bz] } of PLAZA_HEDGES) { const len = Math.hypot(bx - ax, bz - az), ry = Math.abs(bz - az) > 1 ? WESTW : 0; at((ax + bx) / 2, (az + bz) / 2, ry, () => { k.box('#a59d8f', len, 0.34, 1.3); k.box('#6b5a48', len - 0.16, 0.04, 1.14, 0, 0.32); k.block(len, 1.4, 0, 0, 1.4); }); }
@@ -207,7 +258,7 @@ export function plaza(k: StreetKit) {
     k.cyl('#8a9299', 0.05, 0.06, 2.7, -8.6, 0, 0, 8); k.box('#1d2747', 0.76, 0.76, 0.08, -8.6, 1.9, 0); k.label({ text: 'タクシー\nのりば', bg: '#1d2747', fg: '#ffd23c', glow: 0.9, size: 0.4, font: 'body' }, 0.7, 0.7, -8.6, 2.28, 0.05); k.label({ text: 'TAXI', bg: '#1d2747', fg: '#ffd23c', glow: 0.9, size: 0.5 }, 0.7, 0.7, -8.6, 2.28, -0.05, Math.PI); k.block(0.2, 0.2, -8.6, 0, 1.6);
   });
   // Dãy quầy ăn vặt và bảng số đo của tháp
-  at(26.6, -91.4, 0, () => T.stall(k, 'sweets')); at(30.9, -91.8, 0, () => T.stall(k, 'charms')); at(22.3, -91.0, 0, () => T.stall(k, 'dango')); at(18, -90.6, 0, () => T.stall(k, 'senbei'));
+  for (const [x, z, kind] of STALLS) at(x, z, 0, () => T.stall(k, kind));
   at(73.5, -84.5, EASTW * 0.5, () => {
     for (const e of [-1.2, 1.2]) k.box('#c43f2b', 0.14, 2.6, 0.14, e); k.box('#c43f2b', 2.6, 0.14, 0.18, 0, 2.6); k.box('#f6efe0', 2.3, 1.75, 0.08, 0, 0.75);
     k.label({ key: 'thongso', res: 260, glow: 0.65, draw: (c, W, H) => {

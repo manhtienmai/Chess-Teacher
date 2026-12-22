@@ -597,6 +597,22 @@ function plaza(m: Mesher, near: boolean) {
   for (let k = 0; k < 36; k++) { const a = (k / 36) * TAU; m.rod(polar(a, r + 0.06, 0.5), polar(a, r + 0.06, h - 1.5), 0.08, 4, KIND.panel, COLOR.mullion); }
 }
 
+/** Đổi chất liệu tháp thành bóng dưới nước ở độ cao `y`: độ sâu tính tại chỗ tia nhìn chạm mặt nước nên bờ, đá và tường vẫn che đúng. */
+function wet(m: THREE.MeshLambertMaterial, y: number) {
+  const base = m.onBeforeCompile, key = m.customProgramCacheKey(), Y = y.toFixed(3);
+  m.transparent = true; m.alphaToCoverage = false; m.userData.keep = true;
+  m.customProgramCacheKey = () => `${key}-wet`;
+  m.onBeforeCompile = (s, r) => {
+    base.call(m, s, r);
+    s.vertexShader = s.vertexShader.replace('vP=transformed;', 'vP=transformed; transformed.x+=sin(position.y*.13+uTime*1.1)*.55+sin(position.y*.37-uTime*1.7)*.25;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mat4 projectionMatrix;').replace('#include <dithering_fragment>', `
+      float far1=distance(vW,cameraPosition); vec4 hitP=projectionMatrix*viewMatrix*vec4(mix(cameraPosition,vW,clamp((cameraPosition.y-(${Y}))/max(cameraPosition.y-vW.y,.01),0.,1.)),1.);
+      gl_FragDepth=clamp(hitP.z/hitP.w*.5+.5-2e-5*clamp(1.5-far1*.001,0.,1.),0.,1.); // nhích theo khoảng cách để đài vẫn che lõi tháp
+      gl_FragColor.a*=.82*smoothstep(55.,130.,vP.y);`);
+  };
+  return m;
+}
+
 /** Đèn điểm: lấp lánh ở nút lưới, vành đài, chân ăng ten, đèn báo không. */
 function lamps(u: Record<string, THREE.IUniform>) {
   const pos: number[] = [], data: number[] = [], r = rng(63);
@@ -708,6 +724,14 @@ export class Skytree {
     lace.renderOrder = 1;
     g.add(solid.mesh(steel), lace);
     g.userData.triangles = solid.triangles + skin.triangles;
+    return g;
+  }
+
+  /** Bóng tháp vẽ sẵn cho mặt nước phẳng ở độ cao `y`, dùng khi máy yếu không soi được cảnh thật. Vị trí theo thế giới; gọi sau khi đã đặt `group`. */
+  reflection(y: number): THREE.Group {
+    const g = new THREE.Group(), body = this.lod?.levels[1].object ?? this.group.children[0];
+    body.children.forEach((o, i) => { const m = new THREE.Mesh((o as THREE.Mesh).geometry, wet(towerMaterial(this.uniforms, i === 1), y)); m.renderOrder = 3 + i * 0.1; g.add(m); });
+    g.position.copy(this.group.position); g.position.y = 2 * y - g.position.y; g.rotation.copy(this.group.rotation); g.scale.y = -1; g.visible = false;
     return g;
   }
 

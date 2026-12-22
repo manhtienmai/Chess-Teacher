@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lerp, noise2, rng, smooth } from '../../core/math';
+import { DETAIL_LAYER } from '../../render/quality';
 import { FONT, canvasTexture } from '../kit';
 import type { Path } from '../nature';
 import { bedColor, sakuraSpots } from './fuji-flora';
@@ -18,15 +19,15 @@ const GROUND = /* glsl */ `
   const vec3 PETAL_A=vec3(.90,.52,.62), PETAL_B=vec3(.97,.76,.81);`;
 
 /** Mặt đất ven hồ. Hàng lưới chạy song song mép nước nên đường bờ luôn mịn, càng xa chỗ chơi càng thưa. */
-export function land(lite: boolean): THREE.Mesh {
-  const xs: number[] = [], vs: number[] = [], step = lite ? 2.4 : 1.8; // mũi đá và lối mòn cần lưới mịn, phần bờ phẳng thì thưa hơn
-  for (let x = 0, s = step; x < 720; s *= 1.18, x += s) xs.unshift(-216 - x);
+export function land(lite: boolean): THREE.Group {
+  const xs: number[] = [], vs: number[] = [], step = 1.5, out = lite ? 1.3 : 1.18; // mũi đá và lối mòn cần lưới mịn (camera đi sát sườn dốc), phần bờ phẳng thì thưa hơn
+  for (let x = 0, s = step; x < 720; s *= out, x += s) xs.unshift(-216 - x);
   for (let x = -216; x < 170; x += x < -90 ? step : lite ? 4 : 3) xs.push(x);
-  for (let x = 0, s = 3; x < 730; s *= 1.18, x += s) xs.push(170 + x);
+  for (let x = 0, s = 3; x < 730; s *= out, x += s) xs.push(170 + x);
   // Đáy hồ trải hết mặt nước, để nhìn thẳng xuống không lộ mép
   vs.push(-1300, -620, -300, -140, -70, -36, -20, -12, -7.5, -4.6, -2.8, -1.6, -0.9, -0.4, -0.1, 0.12, 0.4, 0.75, 1.2, 1.7, 2.3, 3, 3.9, 5, 6.2, 7.5, 9);
-  for (let v = 9 + step; v < 128; v += step * 1.12) vs.push(v);
-  for (let v = 131, s = 4; v < 560; s *= 1.16, v += s) vs.push(v);
+  for (let v = 9 + step; v < 162; v += step * 1.12) vs.push(v); // mịn tới hết khúc quanh cuối của lối mòn: lưới thưa sẽ trồi lên cao hơn mặt đất thật
+  for (let v = 166, s = 7; v < 560; s *= 1.16, v += s) vs.push(v);
   const grassA = C('#86a95b'), grassB = C('#a8c26e'), grassC = C('#739a52'), moss = C('#78995c'), mould = C('#948459'), sand = C('#b9ad97'), wet = C('#7d766a'), silt = C('#4c6468'), gravel = C('#c9bfae'), lawn = C('#98ba66'), rock = C('#77716b'), needle = C('#8c7a55'), floor = C('#4c6238'), c = C('#fff'), q = C('#fff');
   const paint = (x: number, z: number) => {
     const d = shoreDist(x, z), e = z - foot(x), n = noise2(x * 0.11, z * 0.11);
@@ -42,7 +43,7 @@ export function land(lite: boolean): THREE.Mesh {
     if (x < -90 && z > 30) { const [t] = trailAt(x, z); c.lerp(mould, smooth(3.4, 1.4, t) * 0.6); const g = clearing(x, z); if (g < 1.3) c.lerp(q.set('#b3a77f'), smooth(1.25, 0.5, g) * 0.5); }
     return c;
   };
-  const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [], extra: number[] = [], w = xs.length;
+  const pos: number[] = [], col: number[] = [], uv: number[] = [], fine: number[] = [], rest: number[] = [], bed: number[] = [], extra: number[] = [], w = xs.length;
   vs.forEach((v, j) => xs.forEach((x, i) => {
     const far = smooth(60, 300, v), z = lerp(shore(x), foot(x) - 58, far) + v;
     let y = height(x, z);
@@ -50,13 +51,13 @@ export function land(lite: boolean): THREE.Mesh {
     if (z > 30 && x < -90 && trailAt(x, z)[0] < 1.6) y -= 0.05; // hạ nhẹ để mặt lối mòn không bị đất trồi qua
     pos.push(x, y, z); uv.push(x / 4.2, z / 4.2); paint(x, z).toArray(col, col.length);
     const near = v > 1 && v < 60, d = near ? shoreDist(x, z) : 0; extra.push(near && d > 1 ? fallen(x, z) : 0, near && x > -196 && x < 142 && !bedColor(x, z) ? smooth(1.4, 3, d) * smooth(2, -4, z - foot(x)) * smooth(0.1, 1.2, wayDist(x, z)) : 0);
-    if (i < w - 1 && j < vs.length - 1) { const k = j * w + i; idx.push(k, k + w, k + 1, k + 1, k + w, k + w + 1); }
+    if (i < w - 1 && j < vs.length - 1) { const k = j * w + i; (v < -0.9 ? bed : x >= -216 && x < -90 ? fine : rest).push(k, k + w, k + 1, k + 1, k + w, k + w + 1); }
   }));
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, map: turf() }));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex([...fine, ...rest, ...bed]); g.computeVertexNormals();
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: turf() }); mat.userData.keep = true; // mặt đất không bao giờ bị khoét (xem seeThrough)
   g.setAttribute('aG', new THREE.Float32BufferAttribute(extra, 2));
-  (m.material as THREE.MeshLambertMaterial).onBeforeCompile = (s) => {
+  mat.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aG; varying vec2 vG; varying vec3 vWp,vWn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=aG; vWp=position; vWn=normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vG; varying vec3 vWp,vWn; ${GROUND}`)
       .replace('#include <map_fragment>', `
@@ -73,8 +74,14 @@ export function land(lite: boolean): THREE.Mesh {
         strew(diffuseColor.rgb,vWp.xz,15.,patch_*.09,dist,vec3(.86,.87,.78),vec3(.96)); strew(diffuseColor.rgb,vWp.xz+3.3,14.,smoothstep(.62,.8,nf(vWp.xz*.17+7.))*vG.y*.06,dist,vec3(1.,.72,.10),vec3(1.,.82,.22));
         strew(diffuseColor.rgb,vWp.xz,12.,vG.x*(.25+.95*smoothstep(.3,.75,nf(vWp.xz*.55))),dist,PETAL_A,PETAL_B);`);
   };
-  m.receiveShadow = true; m.name = 'đất';
-  return m;
+  // Lưới mịn của mũi đá và lối mòn là một mảnh riêng: quay lưng lại thì khỏi vẽ. Đáy hồ không cần soi bóng
+  const land = new THREE.Group(), v = new THREE.Vector3();
+  for (const list of [fine, rest, bed]) {
+    const part = new THREE.BufferGeometry(), box = new THREE.Box3(); for (const n in g.attributes) part.setAttribute(n, g.attributes[n]); part.setIndex(list);
+    for (const i of list) box.expandByPoint(v.fromArray(pos, i * 3)); part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const m = new THREE.Mesh(part, mat); m.receiveShadow = true; m.name = 'đất'; if (list === bed) m.layers.set(DETAIL_LAYER); land.add(m);
+  }
+  return land;
 }
 /** Thảm cỏ mịn: ngọn cỏ li ti trên nền loang rất nhẹ. */
 const turf = () => tiled(512, 5, '#e6e6e6', (c, r, dab) => {
@@ -129,7 +136,7 @@ function ribbon(paths: Path[], map: THREE.Texture, { width = (p: Path, _s: numbe
     }
   });
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('aG', new THREE.Float32BufferAttribute(g, 2)); geo.setIndex(idx); geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const mat = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); mat.userData.keep = true;
   mat.customProgramCacheKey = () => `fuji-way:${rough}`;
   mat.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aG; varying vec2 vG; varying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=aG; vWp=position;');
@@ -139,7 +146,7 @@ function ribbon(paths: Path[], map: THREE.Texture, { width = (p: Path, _s: numbe
       ${rough ? 'diffuseColor.rgb*=mix(.8,1.,smoothstep(.0,.5,vG.x));' : ''}
       strew(diffuseColor.rgb,vWp.xz,12.,vG.y*(.2+1.05*smoothstep(.35,.75,nf(vWp.xz*.6))),length(vViewPosition),PETAL_A,PETAL_B);`);
   };
-  const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.name = name;
+  const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.name = name; m.layers.set(DETAIL_LAYER); // mặt đường ngửa lên trời: dưới nước không soi thấy
   return m;
 }
 
@@ -178,7 +185,7 @@ function avenue(): THREE.Object3D[] {
   const [z1, z0] = [AVENUE.pts[0][1], 7.4], n = 40, pos: number[] = [], uv: number[] = [], g: number[] = [], idx: number[] = [], cols = 8, W = AVENUE.w;
   for (let i = 0; i <= n; i++) for (let j = 0; j <= cols; j++) { const z = lerp(z1, z0, i / n), x = (j / cols - 0.5) * W; pos.push(x, height(x, z) + 0.05, z); uv.push(j / cols, (z1 - z) / W); g.push(9, Math.max(fallen(x, z), 0.75 * smooth(2.9, 4.1, Math.abs(x)) * smooth(0.35, 0.7, noise2(z * 0.23 + (x > 0 ? 9 : 0), 5)))); if (i < n && j < cols) { const a = i * (cols + 1) + j, b = a + cols + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); } }
   const strip = ribbon([], avenueSheet(), { rough: 0, name: 'trục ga' }), geo = strip.geometry; geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('aG', new THREE.Float32BufferAttribute(g, 2)); geo.setIndex(idx); geo.computeVertexNormals();
-  const art = new THREE.MeshLambertMaterial({ map: mosaic(), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const art = new THREE.MeshLambertMaterial({ map: mosaic(), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); art.userData.keep = true;
   const disc = (x: number, z: number, r: number) => { const d = new THREE.Mesh(new THREE.CircleGeometry(r, 48).rotateX(-Math.PI / 2), art); d.position.set(x, height(x, z) + 0.066, z); d.receiveShadow = true; const p = d.geometry.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) p.setY(i, height(x + p.getX(i), z + p.getZ(i)) - height(x, z)); return d; };
   return [strip, disc(MOSAIC.x, MOSAIC.z, MOSAIC.r), disc(1.9, 35.6, 0.36)];
 }

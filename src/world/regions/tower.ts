@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Look } from '../../characters/avatar';
+import { smooth } from '../../core/math';
+import { quality } from '../../render/quality';
 import { noMirror, type Water } from '../../render/water';
 import { CITY_SKY, StreetKit, bearing, cityCarpet, farSkytree, towerCity, type RoadPlan } from '../city';
 import { Crowd, gazers, type CrowdOptions } from '../crowd';
@@ -12,9 +14,9 @@ import { Smoke, type Stair } from '../temple-kit';
 import { Track, Traffic, parked } from '../traffic';
 import { glen, stream, type GlenDeck } from './tower-glen';
 import { PLAZA_Y, glenLand, land, paved, petalMap, strew, wetRoad } from './tower-ground';
-import { AXIS, BRIDGE, GLEN_PATHS, HALL, PATHS, POND, STEPS, STREET, TOWER_AT, areaAt, bridgeY, height, inCourt, inPit, onBridge, onRoad, pathDist, pitY, pondDist, streamDist } from './tower-layout';
+import { APRON, AXIS, BRIDGE, GLEN_PATHS, HALL, PATHS, POND, STEPS, STREET, TOWER_AT, areaAt, bridgeY, height, inCourt, inPit, onBridge, onRoad, pathDist, pitY, pondDist, streamDist } from './tower-layout';
 import { Pigeons, cloths, flock, lightRiver, pairUp } from './tower-life';
-import { FLAGS, GLOWS, PLAZA_HEDGES, PLAZA_PEOPLE, SAKURA, WEEPING, inPlaza, park, parkStone, plaza, planting, pond } from './tower-park';
+import { FLAGS, GLOWS, PLAZA_HEDGES, PLAZA_PEOPLE, SAKURA, STALLS, WEEPING, inPlaza, paintedPond, park, parkStone, plaza, planting, pond } from './tower-park';
 import { footTownShops } from './tower-shops';
 import { avenueProps, avenueRow, parkSide, roads, sideStreet, subwayExit, type Roads } from './tower-street';
 import { HALL_CURTAINS, MOSS, ROCK_BED, temple, type Temple } from './tower-temple';
@@ -62,6 +64,9 @@ export default class Tower extends Region {
   private readonly roads: Roads;
   private readonly stair: Stair;
   private readonly pond: { near: Water; far: Water };
+  /** Bóng tháp và cây vẽ sẵn trên mặt ao, chỉ dùng khi mức đồ hoạ không soi bóng thật. */
+  private readonly painted: THREE.Group;
+  private readonly aloft: (up: boolean) => void;
   private readonly small: THREE.Object3D[] = [];
   /** Vật đổ bóng: chỉ bật khi camera ở trong tầm `r`, vì ở xa hơn bóng quá nhỏ để thấy. */
   private readonly casters: { m: THREE.Object3D; x: number; z: number; r: number }[] = [];
@@ -117,6 +122,9 @@ export default class Tower extends Region {
     const props = new StreetKit(), picnic = park(props); add(props);
     const stone = new Kit(); this.stair = parkStone(stone).stair; add(stone);
     const square = new StreetKit(); plaza(square); add(square);
+    // Camera hạ xuống dưới mái bạt của quầy hàng, và dừng trước mái đình lư hương
+    for (const [x, z] of STALLS) this.veil(x - 2.1, x + 2.1, Y + 1.95, Y + 3.3, z + 1.3, z + 2.5);
+    this.veil(-1.35, 1.35, 0, 2.6, 91.65, 94.35); this.veil(-1.75, 1.75, 2.6, 3.9, 91.25, 94.75);
     const shops = new StreetKit(); footTownShops(shops); add(shops);
     const ravine = new StreetKit(); this.glenDeck = glen(ravine).deck; noMirror(add(ravine)); this.scene.add(stream(this.sky));
     this.scene.add(cloths(FLAGS, this.sky), cloths(HALL_CURTAINS, this.sky), hedges(PLAZA_HEDGES, () => TOWER_AT.y + 0.34, this.sky));
@@ -124,7 +132,7 @@ export default class Tower extends Region {
     this.pigeons = new Pigeons([[-4.5, 97.5, 9, 2.6], [10.5, 99, 8, 2.8], [2, 106.5, 6, 2.2], [-12.5, 84.5, 5, 2]]); this.scene.add(noMirror(this.pigeons.mesh));
     const petals = this.petalTex = petalMap([...SAKURA, ...WEEPING], GLOWS, MOSS), sprinkle = (m: THREE.Mesh, o = {}) => strew(m, petals, this.sky, o);
     this.scene.add(
-      sprinkle(land(), { rake: ROCK_BED, gravel: true }), sprinkle(glenLand()), sprinkle(pathMesh([...PATHS, ...GLEN_PATHS], height)),
+      sprinkle(land(), { rake: ROCK_BED, gravel: true }), sprinkle(glenLand()), sprinkle(pathMesh([{ w: APRON.x1 - APRON.x0, pts: [[AXIS, APRON.z1], [AXIS, APRON.z0]] }, ...PATHS, ...GLEN_PATHS], height)),
       sprinkle(paved('temple', [{ x0: -3.4, x1: 3.4, z0: 84.2, z1: 135.4, y: 0.06 }, { x0: -26.5, x1: 26.5, z0: 72, z1: 84.2, y: 0.05 }, { x0: -8, x1: 8, z0: 87, z1: 99, y: 0.055 }, { x0: -45.5, x1: 38.6, z0: 146.8, z1: 152, y: 0.06 }], 5.2)),
       sprinkle(paved('plaza', [{ x0: -5.4, x1: 109.4, z0: -128, z1: -74.38, y: PLAZA_Y }, { x0: 45, x1: 59, z0: -61.7, z1: -54.3, y: PLAZA_Y - 0.13 }], 7.2)),
     );
@@ -134,7 +142,7 @@ export default class Tower extends Region {
     const solid = this.colliders.filter((c) => !c.level && c.z0 < 152 && c.x0 < 140 && c.x1 > -62);
     const planted = planting(this.scene, this.sky, (x, z, pad) => solid.some((c) => inRect(c, x, z, pad)), lite);
     this.posts.push(...planted.posts);
-    this.small.push(planted.tufts);
+    this.small.push(planted.tufts); this.aloft = planted.aloft; this.scene.add(this.painted = paintedPond(this.tower, planted.trees));
     this.scene.add(flock([2, 34, 40], lite ? 7 : 13, 34), flock([AXIS, 12, -10], 6, 22, '#efe9dd'));
 
     // ——— Người và xe ———
@@ -248,7 +256,7 @@ export default class Tower extends Region {
   override surface(x: number, z: number) {
     if (this.level) return 'wood' as const;
     if (Math.abs(x - HALL.x) < 23 && z > 28 && z < 62) return 'wood' as const;
-    return z < 150 && z > -60 && (x > 34 || z < 14) && pathDist(x, z) > 0 && !onRoad(x, z) && !inPit(x, z) ? 'grass' as const : 'stone' as const;
+    return z < 150 && z > -60 && (x > 34 || z < 14) && pathDist(x, z) > 0 && !inRect(APRON, x, z) && !onRoad(x, z) && !inPit(x, z) ? 'grass' as const : 'stone' as const;
   }
   override petalRain(p: THREE.Vector3) { return this.level ? 0 : p.z > 168 ? 0.22 : p.z < -74 ? 0.5 : 1; }
 
@@ -267,6 +275,9 @@ export default class Tower extends Region {
 
   /** Trong hầm thang, giữ camera nằm trong lòng hầm để ngước lên vẫn thấy tháp giữa hai vách. */
   override cameraRoom(origin: THREE.Vector3, dir: THREE.Vector3, want: number) {
+    // Đi sát dãy quầy hàng: nghiêng camera ra phía quảng trường, để mái bạt và lồng đèn chỉ còn là viền khung hình
+    const row = this.level ? 0 : smooth(-86.8, -88.4, origin.z) * smooth(13.4, 16, origin.x) * smooth(35.4, 32.8, origin.x);
+    if (row > 0 && dir.z > -0.5) { const flat = Math.hypot(dir.x, dir.z), z = dir.z + 0.34 * row * Math.abs(dir.x), k = flat / Math.hypot(dir.x, z); dir.x *= k; dir.z = z * k; }
     const room = super.cameraRoom(origin, dir, want);
     if (this.level || !this.walls) return room;
     if (!inPit(origin.x, origin.z)) {
@@ -313,7 +324,8 @@ export default class Tower extends Region {
     this.koi.group.visible = !up && eye.z < 74 || up && d < 30;
     if (this.close) { this.close.group.visible = !far; this.tower.group.visible = far; }
     this.temple.group.visible = !pit && (eye.z < 184 || eye.y > 12);
-    this.pond.near.visible = near(POND.x, POND.z, 52); this.pond.far.visible = !this.pond.near.visible;
+    this.pond.near.visible = near(POND.x, POND.z, 52); this.pond.far.visible = !this.pond.near.visible; this.painted.visible = this.pond.near.visible && !quality.mirror;
+    this.aloft(up);
   }
 
   override dispose() { super.dispose(); this.petalTex.dispose(); }

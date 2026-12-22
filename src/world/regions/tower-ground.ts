@@ -55,7 +55,7 @@ function field(xs: number[], zs: number[], skip: (x: number, z: number) => boole
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, map: grain() }));
-  m.receiveShadow = true; m.name = name;
+  m.material.userData.keep = true; m.receiveShadow = true; m.name = name;
   return m;
 }
 /** Mặt đất toàn vùng. */
@@ -109,7 +109,7 @@ export function paved(kind: Paving, rects: (Rect & { y: number })[], size: numbe
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: paving(kind) }));
-  m.receiveShadow = true; m.name = `lat-${kind}`;
+  m.material.userData.keep = true; m.receiveShadow = true; m.name = `lat-${kind}`;
   return m;
 }
 
@@ -176,8 +176,8 @@ export function wetRoad(q: Rect, y: number, tower: { x: number; y: number; z: nu
       float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       float wide(float y){ return 44.*exp(-y/96.)+1.5; }
       void main(){
-        vec3 v=normalize(vW-cameraPosition); if(v.z>-.05){ discard; }
-        vec2 g=vec2((n(vW.xz*vec2(5.,2.4))+n(vW.xz*vec2(13.,6.)))*.5-.5,(n(vW.xz*vec2(4.1,2.3)+7.)+n(vW.xz*vec2(11.,5.)+3.))*.5-.5); vec3 nn=normalize(vec3(g.x*.07,1.,g.y*.15)); vec3 r=reflect(v,nn);
+        vec3 v=vW-cameraPosition; float far=length(v); v/=far; if(v.z>-.05){ discard; }
+        vec2 g=vec2((n(vW.xz*vec2(5.,2.4))+n(vW.xz*vec2(13.,6.)))*.5-.5,(n(vW.xz*vec2(4.1,2.3)+7.)+n(vW.xz*vec2(11.,5.)+3.))*.5-.5); vec3 nn=normalize(vec3(g.x*.07,1.,g.y*.15/(1.+far*.05))); vec3 r=reflect(v,nn); r.y=max(abs(r.y),.03); // càng xa gợn càng phẳng, và tia soi không bao giờ chúi xuống dưới mặt đường
         float t=(uT.z-vW.z)/min(r.z,-.02), x=abs(vW.x+r.x*t-uT.x), y=vW.y+r.y*t-uT.y, W=wide(max(y,0.));
         float hit=smoothstep(W*1.5+5.,W*.5,x)*smoothstep(-2.,14.,y)*smoothstep(330.,120.,y); vec3 c=mix(vec3(1.,.34,.07),vec3(1.,.62,.26),smoothstep(100.,132.,y)*smoothstep(170.,136.,y));
         // Hai dãy biển hiệu hắt xuống mép đường

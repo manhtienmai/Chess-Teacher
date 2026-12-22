@@ -13,7 +13,7 @@ import * as B from './fuji-build';
 import * as H from './fuji-hanami';
 import { buildFlora, type Trunk } from './fuji-flora';
 import { land, ways } from './fuji-ground';
-import { BOAT_DOCK, BONBORI, CLEARING, FLOORS, GATE, HOKORA_AT, PIER, PLATFORM, PLAZA_Y, RAIL_Z, TRAIL_STEPS, TUNNEL_X, WINDOWS, areaAt, gardenWalk, groundAt, height, onWood, outside, sakuraWalk, wayDist } from './fuji-layout';
+import { BOAT_DOCK, BONBORI, CAFE, CAPE_TORII, CLEARING, FLOORS, GATE, HOKORA_AT, PIER, PLATFORM, PLAZA_Y, RAIL_Z, SHUTTERBUG, TRAIL_STEPS, TUNNEL_X, WINDOWS, areaAt, gardenWalk, groundAt, height, onWood, outside, sakuraWalk, wayDist } from './fuji-layout';
 import { plantStandees, standeeMaterial, veil, type Detail, type Standee } from './fuji-leaf';
 import { BridgeCars, Swans, Trail, Wake, birds, lakeMist, lampLight, lightPools, milkyWay, paintedReflection, steady } from './fuji-life';
 
@@ -24,9 +24,10 @@ const LOOKS: Record<string, Look> = {
 /** Máy yếu: những cụm nhà ở sâu trong bờ không cần soi bóng xuống hồ. */
 const DRY = new Set(['station', 'trail', 'skyGate', 'hanami', 'park', 'promenade']);
 /** Màn hình dọc (điện thoại): khung ngắm hẹp ngang nên cần hướng máy riêng. */
-const TALL = innerWidth < innerHeight;
+const upright = () => innerWidth < innerHeight;
 /** Chỗ bà Haru đặt giá vẽ. */
 const EASEL = { x: 76.6, z: 19.8 };
+const BATH = { x: -26.6, z: 39.8 };
 
 /** Hồ Kawaguchi: ga nhỏ, cầu gỗ hướng thẳng về đỉnh Phú Sĩ, vòm anh đào, vườn hoa Oishi, mũi Ubuyagasaki và cổng trời. */
 export default class Fuji extends Region {
@@ -63,10 +64,12 @@ export default class Fuji extends Region {
   /** Cây có bản gần và bản xa. */
   private detail!: Detail;
   private trunks: Trunk[] = [];
+  /** Thân thuyền đang đậu, chỉ chặn camera của người đứng dưới bến. */
+  private hull = this.veil(27.6, 43, -1, B.APPARE.deck + 0.9, BOAT_DOCK.tee.z0 - 5.8, BOAT_DOCK.tee.z0 - 0.3);
 
   constructor(lite: boolean) {
     super(lite, FUJI_SKY);
-    this.spawn = { x: 0, z: 39, yaw: 0, pitch: TALL ? -0.07 : 0.03 };
+    this.spawn = { x: 0, z: 39, yaw: 0, pitch: upright() ? -0.07 : 0.03 };
     this.arrival = 0;
     this.limits = { x0: -196, x1: 140, z0: -40, z1: 136 };
     this.ambience = { wind: 0.5, water: 0.75, birds: 1, insects: 0.8 };
@@ -102,6 +105,7 @@ export default class Fuji extends Region {
       const g = o instanceof THREE.InstancedMesh ? o.boundingSphere : (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere); if (g) { const c = g.clone().applyMatrix4(o.matrixWorld); this.casters.push({ m: o, at: c.center, r: c.radius }); }
     });
     for (const [x, z] of H.PICNICS) this.addPost(x, z, 1.1);
+    this.shelters();
     this.places();
     this.composeViews();
   }
@@ -125,8 +129,20 @@ export default class Fuji extends Region {
     if (outside(to.x, to.z) > 0.08) { to.x = from.x; to.z = from.z; }
   }
 
+  /** Mái, dù, biển ở ngang tầm ống kính: người đi qua bên dưới, camera hạ xuống chui theo hoặc dừng phía trước. Cột mảnh thì lách qua. */
+  private shelters() {
+    const over = (x: number, z: number, w: number, d: number, y: number, lo: number, hi: number) => this.veil(x - w, x + w, y + lo, y + hi, z - d, z + d);
+    for (const [x, z, y] of [[H.PARASOL.x, H.PARASOL.z, height(H.PARASOL.x, H.PARASOL.z)], ...[-3.6, 0.1, 3.7].map((u) => [CAFE.x - u, CAFE.z - 5.7, CAFE.y])]) over(x, z, 1.35, 1.35, y, 2.1, 2.8);
+    over(-36.5, 5.2, 0.8, 0.2, height(-36.5, 5.2), 0.4, 1.35); // biển thuê thuyền ngay sau chỗ trò chuyện với Minato
+    over(BATH.x, BATH.z, 2.9, 2.3, height(BATH.x, BATH.z), 2.3, 3.8);
+    this.colliders.push({ x0: H.STALL.x - 1.75, x1: H.STALL.x + 1.75, z0: H.STALL.z - 1.4, z1: H.STALL.z + 1.4, h: height(H.STALL.x, H.STALL.z) + 2.8 }); // quầy đứng xéo: khối chặn vừa trọn thân quầy
+    this.addPost(H.PARASOL.x, H.PARASOL.z, 0.08);
+    for (const s of [-1, 1]) this.addPost(CAPE_TORII.x + (s * CAPE_TORII.w * Math.cos(CAPE_TORII.ry)) / 2, CAPE_TORII.z - (s * CAPE_TORII.w * Math.sin(CAPE_TORII.ry)) / 2, 0.16);
+  }
+
   /** Tàu đang đậu thì camera dừng lại bên này thân tàu. Gặp gốc cây, camera lướt êm lên trước thân thay vì nhìn xuyên qua gỗ. */
   cameraRoom(origin: THREE.Vector3, dir: THREE.Vector3, want: number) {
+    this.hull.y1 = origin.y < B.APPARE.deck ? B.APPARE.deck + 0.9 : -999;
     let room = super.cameraRoom(origin, dir, want); const side = RAIL_Z - 1.6, flat = Math.max(Math.hypot(dir.x, dir.z), 0.05);
     if (origin.z < side && origin.z > PLATFORM.z0 - 4 && dir.z > 0.05 && Math.abs(this.train.group.position.x - origin.x) < 18) room = Math.max(0.6, Math.min(room, (side - origin.z) / dir.z));
     // Trên thuyền: dừng trước vọng lâu thay vì chui vào mái ngói
@@ -169,9 +185,9 @@ export default class Fuji extends Region {
     kit(B.station, [[-13.4, PLAZA_Y + 1.2, 41.5, 5]]); kit(B.ryokan, [[-52.5, 4, 42.5, 5], ...[3.6, 6.5, 9.5, 12.4].flatMap((y): Extra => [[-59, y, 46.4, 3.4], [-45, y, 46.4, 3.4]])]); kit(B.promenade); kit(B.cherryWalk); kit(B.cape); kit(B.trail);
     kit(B.skyGate, [[GATE.x - 1.9, GATE.y + 0.5, GATE.z + 2.2, 5], [GATE.x + 1.9, GATE.y + 0.5, GATE.z + 2.2, 5]]); kit(B.park); kit(H.hanami);
     kit((k) => { B.mainPier(k); B.boatDock(k); }); kit(B.swanDock);
-    kit((k) => { k.at(-187.6, height(-187.6, -24) - 0.02, -24, -0.1, () => H.tripod(k)); });
+    kit((k) => { const { x, z } = SHUTTERBUG; k.at(x - 0.1, height(x - 0.1, z - 0.8) - 0.02, z - 0.8, -0.1, () => H.tripod(k)); });
     kit((k) => { k.at(EASEL.x, height(EASEL.x, EASEL.z), EASEL.z, 0.3, () => B.easel(k)); k.block(0.9, 0.7, EASEL.x, EASEL.z, 1.5); });
-    let bath = new THREE.Vector3(); kit((k) => { bath = B.footbath(k, -26.6, 39.8); });
+    let bath = new THREE.Vector3(); kit((k) => { bath = B.footbath(k, BATH.x, BATH.z); });
     const S = H.STALL, grill = new THREE.Vector3(S.x + 0.68 * Math.sin(S.ry) - 0.35 * Math.cos(S.ry), height(S.x, S.z) + 1.15, S.z + 0.68 * Math.cos(S.ry) + 0.35 * Math.sin(S.ry));
     this.scene.add(new Smoke([grill], this.sky.uniforms(), { puffs: 14, height: 2.6, width: 1, alpha: 0.4 }).mesh);
     this.scene.add(new Smoke([bath, bath.clone().add(new THREE.Vector3(0.9, 0, 0.2)), bath.clone().add(new THREE.Vector3(-0.9, 0, -0.2))], this.sky.uniforms(), { puffs: 12, height: 2.4, width: 1.2, alpha: 0.42 }).mesh);
@@ -234,7 +250,7 @@ export default class Fuji extends Region {
     const standers = [
       at(13.4, 6.6, N, 'photo'), at(12.2, 7, N + 0.2, 'look', 0, true), at(-16.2, 6, N - 0.1, 'photo'), at(-78, sakuraWalk(-78) - 2.6, N - 0.3, 'look'), at(-77, sakuraWalk(-77) - 2.7, N - 0.5, 'point', 0, true), at(104.4, 31.9, N, 'photo'), at(79.4, gardenWalk(79.4) + 1.1, N, 'look'), at(12.4, 55.3, N, 'stand'),
       // Đôi bạn trên ghế sát mép nước, người chụp ảnh ở mũi đá, chủ quầy và khách
-      at(bench - 0.38, sakuraWalk(bench) - 2.6, N - 0.1, 'sit', SEAT), at(bench + 0.36, sakuraWalk(bench) - 2.68, N + 0.15, 'sit', SEAT, true), at(-187.5, -23.2, N - 0.1, 'photo'), at(-56.7, sakuraWalk(-56.7) + 3.22, N, 'sit', SEAT, true), at(96.4, 35.2, N + 0.4, 'sit', 0.05),
+      at(bench - 0.38, sakuraWalk(bench) - 2.6, N - 0.1, 'sit', SEAT), at(bench + 0.36, sakuraWalk(bench) - 2.68, N + 0.15, 'sit', SEAT, true), at(SHUTTERBUG.x, SHUTTERBUG.z, N - 0.1, 'photo'), at(-56.7, sakuraWalk(-56.7) + 3.22, N, 'sit', SEAT, true), at(96.4, 35.2, N + 0.4, 'sit', 0.05),
       at(H.STALL.x + 0.1, H.STALL.z + 0.1, H.STALL.ry, 'stand', 0.1, true), at(H.STALL.x - 1.2, H.STALL.z - 2.5, 0.5, 'look'), at(H.STALL.x - 0.4, H.STALL.z - 2.8, 0.2, 'stand', 0, true), ...picnics.flat(),
     ];
     return ([[-200, -21], [-21, 51], [51, 140]] as const).map(([x0, x1], i) => {
@@ -266,15 +282,15 @@ export default class Fuji extends Region {
     const S = this.fuji.summit;
     /** Điểm nhìn cách máy 900 m, lệch trái đỉnh núi `left` độ và cao `y`. */
     const beside = (from: V3, left: number, y: number): V3 => { const b = Math.atan2(S.x - from[0], from[2] - S.z) - (left * Math.PI) / 180; return [from[0] + Math.sin(b) * 900, y, from[2] - Math.cos(b) * 900]; };
-    /** Màn hình ngang dùng `wide`; màn hình dọc quay máy để đỉnh núi nằm ở một phần ba bên phải. */
-    const aim = (from: V3, wide: V3, left: number, y: number): V3 => (TALL ? beside(from, left, y) : wide);
+    /** Màn hình ngang dùng `wide`; màn hình dọc quay máy riêng. Các điểm ngắm đọc lại mỗi khung hình nên xoay điện thoại là đổi theo. */
+    const aim = (from: V3, wide: V3, left: number, y: number): V3 => (upright() ? beside(from, left, y) : wide);
     this.view({ id: 'v-sakasa', ja: '{逆|さか}さ{富士|ふじ}', romaji: 'Sakasa-Fuji', vi: 'Núi Phú Sĩ soi bóng ngược', x: 0, z: -22, from: [0.5, 2.75, -21.4], to: [-0.5, 2.6, -22.3], at: [S.x + 60, 170, S.z], fov: 43, best: 0, shadow: 40 }, 2.2);
-    const sak: V3 = [-113.4, 3.3, 21.4]; this.view({ id: 'v-sakura', ja: '{桜|さくら}と {富士山|ふじさん}', romaji: 'Sakura to Fujisan', vi: 'Hoa anh đào ven hồ và núi Phú Sĩ', x: -113, z: sakuraWalk(-113), from: sak, to: [-114.4, 3.1, 20.8], at: aim(sak, [-440, 118, -900], 4, 165), fov: 50, best: 0, shadow: 60 }, 2.6);
-    const han: V3 = [121.6, 2.95, 4.6]; this.view({ id: 'v-hana', ja: '{花|はな}の {大石公園|おおいしこうえん}', romaji: 'Hana no Ōishi Kōen', vi: 'Dải hoa ở công viên Ōishi', x: 117.4, z: gardenWalk(117.4) - 0.2, from: han, to: [118.6, 2.75, 5], at: aim(han, [-190, 24, -800], 5, 80), fov: 50, best: 1, shadow: 60 });
+    const sak: V3 = [-113.4, 3.3, 21.4]; this.view({ id: 'v-sakura', ja: '{桜|さくら}と {富士山|ふじさん}', romaji: 'Sakura to Fujisan', vi: 'Hoa anh đào ven hồ và núi Phú Sĩ', x: -113, z: sakuraWalk(-113), from: sak, to: [-114.4, 3.1, 20.8], get at() { return aim(sak, [-440, 118, -900], 4, 165); }, fov: 50, best: 0, shadow: 60 }, 2.6);
+    const han: V3 = [121.6, 2.95, 4.6]; this.view({ id: 'v-hana', ja: '{花|はな}の {大石公園|おおいしこうえん}', romaji: 'Hana no Ōishi Kōen', vi: 'Dải hoa ở công viên Ōishi', x: 117.4, z: gardenWalk(117.4) - 0.2, from: han, to: [118.6, 2.75, 5], get at() { return aim(han, [-190, 24, -800], 5, 80); }, fov: 50, best: 1, shadow: 60 });
     // Máy đặt sao cho đỉnh núi nằm dưới thanh xà một khoảng trời bằng nửa bề dày xà
     this.view({ id: 'v-torii', ja: '{天空|てんくう}の {鳥居|とりい}', romaji: 'Tenkū no torii', vi: 'Cổng torii giữa trời', x: GATE.x, z: 124.4, from: [GATE.x - 0.05, CLEARING.y + 2.5, 129.4], to: [GATE.x + 0.02, CLEARING.y + 2.72, 128.4], at: [S.x, 175, S.z], fov: 46, best: 1, shadow: 34 }, 2.4);
-    const oha: V3 = [-181.6, 7.2, -12.6]; this.view({ id: 'v-ohashi', ja: '{産屋ヶ崎|うぶやがさき}と {大橋|おおはし}', romaji: 'Ubuyagasaki to Ōhashi', vi: 'Mũi Ubuyagasaki và cây cầu lớn', x: -180.4, z: -13.4, from: oha, to: [-181, 6.9, -13.6], at: aim(oha, [-255, 40, -900], -7, 110), fov: 50, best: 2, shadow: 46 }, 2.4);
-    const yoz: V3 = [-47.2, 2, 11.8]; this.view({ id: 'v-yozakura', ja: '{夜桜|よざくら}と {白鳥|はくちょう}', romaji: 'Yozakura to hakuchō', vi: 'Hoa đêm và đàn thiên nga ngủ', x: -46.6, z: sakuraWalk(-46.6), from: yoz, to: [-46.7, 1.95, 12.2], at: aim(yoz, [128, 142, -800], -6, 170), fov: 53, best: 3, shadow: 50 }, 2.4);
+    const oha: V3 = [-181.6, 7.2, -12.6]; this.view({ id: 'v-ohashi', ja: '{産屋ヶ崎|うぶやがさき}と {大橋|おおはし}', romaji: 'Ubuyagasaki to Ōhashi', vi: 'Mũi Ubuyagasaki và cây cầu lớn', x: -180.4, z: -13.4, from: oha, to: [-181, 6.9, -13.6], get at() { return aim(oha, [-255, 40, -900], 11, 110); }, fov: 50, best: 2, shadow: 46 }, 2.4);
+    const yoz: V3 = [-47.2, 2, 11.8]; this.view({ id: 'v-yozakura', ja: '{夜桜|よざくら}と {白鳥|はくちょう}', romaji: 'Yozakura to hakuchō', vi: 'Hoa đêm và đàn thiên nga ngủ', x: -46.6, z: sakuraWalk(-46.6), from: yoz, to: [-46.7, 1.95, 12.2], get at() { return aim(yoz, [128, 142, -800], -6, 170); }, fov: 53, best: 3, shadow: 50 }, 2.4);
     // Lướt dọc bờ hoa soi bóng, qua đàn thiên nga và thuyền đỏ, rồi mới quay ra ngọn núi và lùi về trước ga.
     // Các điểm nhìn đặt gần (dưới 100 m) để máy quay lia đều tay.
     this.intro = [

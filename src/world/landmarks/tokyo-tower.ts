@@ -992,6 +992,8 @@ export class TokyoTower {
   /** Số tam giác của phần thép và nhà. */
   readonly triangles: number;
   private u = { uLand: { value: 1 }, uVeil: { value: 0 }, uChime: { value: 0 }, uAloft: { value: 0 } };
+  /** Khối thép và nhà, từ chân lên ngọn. */
+  readonly steel: THREE.Mesh[] = [];
   private cars: THREE.InstancedMesh | null = null;
   /** Hai đài, thân trên và anten. Ẩn đi khi camera ở trong đài chính để ô kính sàn nhìn thẳng xuống lòng tháp. */
   private readonly crown: THREE.Object3D[] = [];
@@ -1014,7 +1016,8 @@ export class TokyoTower {
       this.group.add(this.cars, azaleas(), boards(FOOT_BOARDS, sky, haze), spillMesh(this.u));
     }
     this.triangles = parts.reduce((n, p) => n + p.triangles, 0);
-    for (const p of parts) { p.bake(lamps, detail === 'far' ? 0.42 : 0.37); this.group.add(p.finish(mat)); }
+    for (const p of parts) { p.bake(lamps, detail === 'far' ? 0.42 : 0.37); this.steel.push(p.finish(mat)); }
+    this.group.add(...this.steel);
     const glow = haloMesh(this.u, sky, halo); this.group.add(glow, lampPoints(dots(lamps), this.u, sky));
     if (detail === 'near') this.crown.push(this.group.children[this.group.children.length - 3], glow);
     this.group.name = 'tokyo-tower';

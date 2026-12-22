@@ -127,6 +127,35 @@ export function greenery(f: Flora, spots: GreenSpot[], sky: Sky) {
   }
 }
 
+// ——— Tán nhìn từ đài quan sát ———
+/** Từ độ cao 150 m, mỗi thẻ lá nhỏ hơn vài điểm ảnh nên bị lọc mất, cây chỉ còn trơ cành. Dựng tán khối từ chính các thẻ lá ấy: cứ vài thẻ một búi tròn. */
+function puffs(leaf: THREE.BufferGeometry): THREE.BufferGeometry {
+  const P = leaf.attributes.position, N = leaf.attributes.normal, C = leaf.attributes.color, cards = P.count / 6, pos: number[] = [], nor: number[] = [], col: number[] = [], c = V(0, 0, 0), n = V(0, 0, 0), v = V(0, 0, 0), q = V(0, 0, 0);
+  leaf.computeBoundingBox(); const b = leaf.boundingBox!, mid = b.getCenter(V(0, 0, 0)), R = Math.min(1.28, (b.max.x - b.min.x) * 0.17), ball = new THREE.IcosahedronGeometry(R, 0).attributes.position;
+  for (let i = 0; i < 26; i++) {
+    const k = Math.floor(((i + 0.5) / 26) * cards) * 6; c.set(0, 0, 0); for (let j = 0; j < 6; j++) c.add(v.fromBufferAttribute(P, k + j)); c.divideScalar(6);
+    n.set(N.getX(k) / 0.75, (N.getY(k) - 0.75) / 0.7, N.getZ(k) / 0.75); c.addScaledVector(n, -R * 0.5);
+    for (let j = 0; j < ball.count; j++) {
+      v.fromBufferAttribute(ball, j); q.copy(v).multiplyScalar(0.8 / R); v.add(c); pos.push(v.x, v.y, v.z);
+      q.add(n.copy(v).sub(mid).multiplyScalar(0.42)); q.y += 0.55; q.normalize(); nor.push(q.x, q.y, q.z);
+      const s = 0.72 + 0.26 * ((v.y - b.min.y) / (b.max.y - b.min.y)); col.push(C.getX(k) * s, C.getY(k) * s, C.getZ(k) * s);
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+/** Bản tán khối cho mọi cây trong `f`, mỗi loài một lệnh vẽ. Trả về các mesh mới và những tán thẻ lá mà chúng thay chỗ. */
+export function aloftCrowns(f: Flora, mat: THREE.Material): { solid: THREE.InstancedMesh[]; cards: THREE.Object3D[] } {
+  const solid: THREE.InstancedMesh[] = [], kinds = new Map<THREE.BufferGeometry, THREE.InstancedMesh[]>();
+  for (const o of f.group.children) if (o instanceof THREE.InstancedMesh && o.geometry.attributes.uv && o.instanceColor) { o.geometry.computeBoundingBox(); if (o.geometry.boundingBox!.max.y > 2) (kinds.get(o.geometry) ?? kinds.set(o.geometry, []).get(o.geometry)!).push(o); }
+  for (const [leaf, list] of kinds) {
+    const m = new THREE.InstancedMesh(puffs(leaf), mat, list.reduce((n, o) => n + o.count, 0)), color = new Float32Array(m.count * 3); let i = 0;
+    for (const o of list) { (m.instanceMatrix.array as Float32Array).set(o.instanceMatrix.array.subarray(0, o.count * 16), i * 16); color.set(o.instanceColor!.array.subarray(0, o.count * 3), i * 3); i += o.count; }
+    m.instanceColor = new THREE.InstancedBufferAttribute(color, 3); m.computeBoundingSphere(); solid.push(m);
+  }
+  return { solid, cards: [...kinds.values()].flat() };
+}
+
 // ——— Hàng rào cắt vuông ———
 export interface HedgeRun { from: [number, number]; to: [number, number]; h?: number; w?: number; y?: (x: number, z: number) => number }
 /** Hàng rào cắt vuông: lõi tối, mặt ngoài phủ lá nhỏ, lác đác hoa đỗ quyên. Gộp mỗi đoạn khoảng 40 m thành một mesh. */

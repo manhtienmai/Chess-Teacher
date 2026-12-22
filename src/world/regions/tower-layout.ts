@@ -49,6 +49,8 @@ export const PATHS: Path[] = [
   { w: 2.4, pts: [[31, 98], [40, 98], [60, 101], [86, 94]] },
   { w: 2.4, pts: [[-34, 20], [-18, 11], [6, 9], [24, 7]] },
 ];
+/** Thềm đá dưới chân cầu thang lên quảng trường, nơi ba lối công viên gặp nhau. */
+export const APRON = { x0: 47.2, x1: 56.8, z0: -45.7, z1: -39.8 };
 /** Lối đi trong khe phong, qua cầu đá rồi lên bệ ngắm. */
 export const GLEN_PATHS: Path[] = [
   { w: 2.2, pts: [[-5.6, -98], [-13, -97.6], [-20.6, -98]] },
@@ -79,8 +81,8 @@ export function height(x: number, z: number): number {
     const rim = smooth(GLEN.x1, GLEN.x1 - 4, x) * smooth(GLEN.z1, GLEN.z1 - 4, z), walk = smooth(0.2, 3.4, distTo(GLEN_PATHS, x, z));
     h += rim * walk * smooth(3, 7.5, d) * (0.25 + 1.1 * noise2(x * 0.12 + 7, z * 0.12)) - 1.5 * smooth(3.3, 1.1, d);
   }
-  // Bãi cỏ hơi gợn, phẳng dần quanh lối đi
-  if (x > 41 && x < 108 && z < 140 && z > -44) h += 0.42 * noise2(x * 0.055 + 3, z * 0.05) * smooth(0.3, 5, pathDist(x, z)) * smooth(-44, -38, z) * smooth(108, 100, x) * smooth(140, 128, z) * smooth(41, 47, x);
+  // Bãi cỏ hơi gợn, phẳng hẳn quanh lối đi: rộng hơn một ô lưới đất, để cỏ không trồi lên mặt đá
+  if (x > 41 && x < 108 && z < 140 && z > -44) h += 0.42 * noise2(x * 0.055 + 3, z * 0.05) * smooth(4, 10, pathDist(x, z)) * smooth(-44, -38, z) * smooth(108, 100, x) * smooth(140, 128, z) * smooth(41, 47, x);
   const p = pondDist(x, z);
   if (p < 1.2) h = h * smooth(1, 1.2, p) - 1.25 * smooth(1.1, 0.72, p);
   return h;

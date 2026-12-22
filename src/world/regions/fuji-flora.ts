@@ -5,7 +5,7 @@ import { DETAIL_LAYER } from '../../render/quality';
 import { canvasTexture, shared } from '../kit';
 import { Flora, V, windy, type Blob, type TreeSpot } from '../nature';
 import type { Sky } from '../sky';
-import { ALL_PATHS, BEDS, BEND, CLEARING, GATE, HOKORA_AT, LAKESIDE, RAIL_Z, RYOKAN, TRAIL_STEPS, TUNNEL_X, beach, bedDist, clearing, foot, gardenWalk, height, inBed, inWindow, outside, sakuraWalk, shore, shoreDist, trailAt, wayDist } from './fuji-layout';
+import { ALL_PATHS, BEDS, BEND, CLEARING, GATE, HOKORA_AT, LAKESIDE, RAIL_Z, RYOKAN, SHUTTERBUG, TRAIL_STEPS, TUNNEL_X, beach, bedDist, clearing, foot, gardenWalk, height, inBed, inWindow, outside, sakuraWalk, shore, shoreDist, trailAt, wayDist } from './fuji-layout';
 import { Detail, blossomSheet, canopy, fernSheet, canopyMaterial, leafSheet, needleSheet, patchy, plantStandees, shy, standeeMaterial, timber, type CanopyShape, type Standee } from './fuji-leaf';
 
 /** Một bản sao đặt tự do. Bỏ trống `y` thì bám mặt đất. */
@@ -410,6 +410,8 @@ function shoreline(into: THREE.Group, lite: boolean, hard: FloraResult['posts'])
   for (let i = 0; i < (lite ? 420 : 900) && big.length < 520; i++) { const x = -193 + r() * 42, z = -30 + r() * 38, s = 0.2 + r() * r() * 1.05; if (shoreDist(x, z) < 1.6 || wayDist(x, z) < 0.5 + s || Math.hypot(x - HOKORA_AT.x, z - HOKORA_AT.z) < 2.4 + s || Math.hypot(x + 180, z + 13.4) < 3 || noise2(x * 0.16 + 2, z * 0.16) < 0.47) continue; big.push({ x, z, y: height(x, z) + s * 0.08, ry: r() * 6, rx: r() * 0.4, s, sy: s * 0.66, tint: lava[i % 4] }); if (s > 0.42) hard.push({ x, z, r: s * 0.78 }); }
   // Đá lớn sát mép nước cũng chắn lối như đá trong cỏ
   for (const q of big) if (q.s > 0.45 && outside(q.x, q.z) < q.s + 0.3 && !hard.some((h) => h.x === q.x && h.z === q.z)) hard.push({ x: q.x, z: q.z, r: q.s * 0.78 });
+  // Chừa chỗ đứng cho người chụp ảnh
+  for (const l of [small, big, hard] as { x: number; z: number; s?: number; r?: number }[][]) l.splice(0, l.length, ...l.filter((q) => Math.hypot(q.x - SHUTTERBUG.x, q.z - SHUTTERBUG.z + 0.3) > 0.8 + (q.s ?? q.r! / 0.78)));
   scatter(into, rock(4, 0), mat, small, { cell: lite ? 400 : CELL }); scatter(into, rock(9, 1), mat, big, { shadow: true, cell: lite ? 400 : CELL });
   // Sỏi trên bãi
   const pebble: Item[] = [];

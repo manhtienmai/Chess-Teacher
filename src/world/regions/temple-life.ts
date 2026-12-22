@@ -57,6 +57,7 @@ export function sandoMesh(height: (x: number, z: number) => number): THREE.Mesh<
   map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }));
   m.receiveShadow = true;
+  m.material.userData.keep = true; // mặt đường không bị khoét (xem seeThrough)
   return m;
 }
 

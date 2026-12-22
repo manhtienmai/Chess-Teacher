@@ -4,6 +4,8 @@ import { inRect } from '../nature';
 import type { V3 } from '../region';
 import { COURT, GARDEN, PLATE, SKYSTAIR, STAIR, stairHeight } from './temple-layout';
 
+const UP = new THREE.Vector3(0, 1, 0);
+
 /*
  * Luật camera riêng của chùa. `Region.cameraRoom` nhận điểm nhìn `o`, hướng lùi `dir` và khoảng lùi `want` của camera đi theo.
  * Các hàm ở đây sửa thẳng `o` và `dir` để uốn khung hình theo địa thế; CameraRig đặt máy ở `o + dir × khoảng lùi` và nhìn vào `o`.
@@ -45,21 +47,41 @@ export function underEaves(o: THREE.Vector3, dir: THREE.Vector3, want: number): 
 
 /**
  * Phần thưởng của cuộc leo: lần đầu đứng lại trên đài ngắm, máy vòng ra trước lan can rồi dừng ở khung hình tháp và núi Phú Sĩ,
- * và ở yên đó cho tới khi người chơi bước tiếp.
+ * và ở yên đó cho tới khi người chơi bước tiếp hoặc tự đưa mắt ngắm.
  */
 export class Reveal {
   private w = 0;
   private held = 0;
   private last = new THREE.Vector3();
+  /** Hướng nhìn và khoảng lùi lúc vừa dừng chân; null khi đang bước. */
+  private mark: { dir: THREE.Vector3; want: number } | null = null;
+  /** Người chơi đã tự đưa mắt: `side` là góc giữa hướng người chơi và khung dàn dựng, `from` là độ mở lúc đó. */
+  private free: { side: number; from: number } | null = null;
   constructor(private eye: V3, private at: V3) {}
   /** Độ mở 0..1, để làn gió mang cánh hoa thổi cùng nhịp. */
   get amount() { return smooth(0, 1, this.w); }
+  /**
+   * Nhận hướng lùi do người chơi chọn, trước mọi luật camera. Kéo chuột hay cuộn phím là muốn tự ngắm: khung dàn dựng nhường chỗ,
+   * và máy theo sau vẫn quay về phía đang nhìn cho tới bước chân kế tiếp, chứ không ngoắt ra sau lưng.
+   */
+  aim(dir: THREE.Vector3, want: number) {
+    this.mark ??= { dir: dir.clone(), want };
+    const k = this.amount;
+    if (!this.free && this.w > 0 && (dir.distanceTo(this.mark.dir) > 0.03 || Math.abs(want - this.mark.want) > 0.3)) {
+      const a = Math.atan2(-dir.x, -dir.z);
+      this.free = { side: turn(a, Math.atan2(this.at[0] - this.eye[0], this.at[2] - this.eye[2]), 1) - a, from: k };
+      if (k > 0.5) this.held = 3;
+    }
+    if (this.free && k < 1) dir.applyAxisAngle(UP, (this.free.side * (this.free.from - k)) / (1 - k));
+  }
   step(dt: number, player: THREE.Vector3, follow: boolean) {
     const moving = Math.hypot(player.x - this.last.x, player.z - this.last.z) > 0.25 * dt, here = inRect(PLATE, player.x, player.z) || (Math.abs(player.x - SKYSTAIR.x) < 1.4 && player.z < -193.2);
     if (this.last.distanceTo(player) > 4) this.w = 0; // vừa được đưa tới nơi khác
     this.last.copy(player);
+    if (!follow) { this.mark = null; if (this.free) this.free.side = 0; } // trò chuyện, ngắm cảnh xong thì theo hướng mới của máy
     if (!follow || dt <= 0) return;
-    const open = here && !moving && (this.w > 0 || this.held < 3);
+    if (moving) { this.mark = null; if (this.free) { this.free.side *= Math.exp(-6 * dt); if (Math.abs(this.free.side) < 0.01) this.free = null; } }
+    const open = here && !moving && !this.free && (this.w > 0 || this.held < 3);
     this.w = clamp(this.w + (open ? dt / 2.6 : -dt / 0.7), 0, 1);
     if (this.w >= 1) this.held += dt;
   }

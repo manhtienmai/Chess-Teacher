@@ -60,8 +60,11 @@ const PADS: [Rect, number, number][] = [
   [{ x0: 86, x1: 110, z0: 33, z1: 47 }, CAFE.y, 9],
 ];
 
-/** Miếu nhỏ trên mũi Ubuyagasaki. */
+/** Miếu nhỏ trên mũi Ubuyagasaki, và cổng torii bắc qua lối vào miếu. */
 export const HOKORA_AT = { x: -176.2, z: -22.6 };
+export const CAPE_TORII = { x: -167.8, z: -17.7, ry: 1.03, w: 2.5 };
+/** Người chụp ảnh ở mũi đá. */
+export const SHUTTERBUG = { x: -187.5, z: -23.2 };
 
 // ——— Sườn đồi Misaka và lối lên cổng trời ———
 /** Chân đồi z = foot(x). */
@@ -161,8 +164,8 @@ export const PATHS: { stone: Path[]; gravel: Path[]; cape: Path[]; earth: Path[]
     { w: 3.4, pts: [[-26, 6.7], [-12, 6.2], [0, 5.9], [14, 6.2], [30, 4.7], [41, 4.6], [48, 7.4], ...along(55, LOOKOUT.x - LOOKOUT.half + 0.2, 6, gardenWalk)] },
     AVENUE,
     { w: 2.8, pts: [[-2.5, 36], [-20, 35.4], [-40, 36.4], [-56, 35.6], [-69, 30], [-78, 23.4], [-84.6, 20.2]] },
-    { w: 2.6, pts: [[0, 5.6], [0, 2.3]] },
-    { w: 2.4, pts: [[33.1, 4.6], [33.1, 1.2]] },
+    { w: 2.6, pts: [[0, 5.6], [0, 0.3]] }, // tới tận tấm ván đầu tiên còn nổi trên cỏ
+    { w: 2.2, pts: [[33.1, 4.6], [33.1, -0.95]] },
     { w: 2.8, pts: [[-52.5, 35], [-52.5, 44]] },
     { w: 2.4, pts: [[2.6, 27], [20, 24.4], [36, 19], [47, 14.4], [56, 12.2]] },
     { w: 2.2, pts: [[68, gardenWalk(68)], [73, 21], [84, 29], [97, 31.4], [110, 28.6], [119, 20], [123, gardenWalk(123)]] },
@@ -230,11 +233,11 @@ export function groundAt(x: number, z: number): number {
   const h = height(x, z);
   if (z < 7) {
     const ramp = (y: number, z1: number) => lerp(y, Math.max(h, y), smooth(z1 - 1.7, z1, z));
-    if (Math.abs(x - PIER.x) < PIER.half + 0.1 && z > PIER.z0 - 0.1 && z < PIER.z1) return ramp(PIER.y, PIER.z1);
+    if (Math.abs(x - PIER.x) < PIER.half + 0.1 && z > PIER.z0 - 0.1 && z < PIER.z1) return Math.max(h, PIER.y); // ván chìm dần dưới lối đá
     if (deck(PIER.end, x, z)) return PIER.y;
     if (deck(SWAN_DOCK.walk, x, z)) return ramp(SWAN_DOCK.y, SWAN_DOCK.walk.z1);
     if (deck(SWAN_DOCK.tee, x, z)) return SWAN_DOCK.y;
-    if (deck(BOAT_DOCK.walk, x, z)) return ramp(BOAT_DOCK.y, BOAT_DOCK.walk.z1);
+    if (deck(BOAT_DOCK.walk, x, z)) return Math.max(h, BOAT_DOCK.y);
     if (deck(BOAT_DOCK.tee, x, z)) return BOAT_DOCK.y;
   }
   if (z > PLATFORM.z0 - 1.2 && z < PLATFORM.z1 + 0.3 && x > PLATFORM.x0 && x < PLATFORM.x1) {

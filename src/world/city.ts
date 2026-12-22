@@ -1451,7 +1451,7 @@ export function zakkyo(k: StreetKit, o: ZakkyoSpec = {}): number {
   k.box(wall, w, H, d);
   k.box(shade, w + 0.06, 0.35, d + 0.06, 0, 0, 0);
   shopFrontAt(k, o.shop ?? pick(['izakaya', 'ramen', 'cafe', 'books', 'bakery', 'shutter', 'florist'] as const), w - 0.3, f, { name: o.name, seed });
-  const sw = signs.length ? 1.15 : 0, fx = (-side * sw) / 2, fw = w - sw - 0.4;
+  const sw = signs.length ? 1.15 : 0, fx = (-side * sw) / 2, fw = w - sw - 0.4, coolers: [number, number, number][] = [], banded = new Set<number>();
   for (let i = 1; i < n; i++) {
     const y = G_H + (i - 1) * F_H;
     if (front === 'balcony') {
@@ -1468,7 +1468,7 @@ export function zakkyo(k: StreetKit, o: ZakkyoSpec = {}): number {
       const m = Math.max(1, Math.round(fw / 1.9)), ww = Math.min(1.7, fw / m - 0.45);
       for (let j = 0; j < m; j++) { const x = fx - fw / 2 + ((j + 0.5) * fw) / m; k.box('#c4c7c3', ww + 0.12, 1.52, 0.07, x, y + 0.86, f); k.glassPane(ww, 1.4, x, y + 1.62, f + 0.045, { lit: lit(0.55), kind: r() < 0.5 ? 'office' : 'home' }); k.box('#c4c7c3', 0.05, 1.42, 0.06, x, y + 0.9, f + 0.03); k.box(trim, ww + 0.3, 0.08, 0.2, x, y + 0.78, f + 0.05); }
       k.box(shade, w + 0.02, 0.07, d + 0.02, 0, y - 0.12, 0);
-      if (r() < 0.5) acUnit(k, fx + fw * (r() - 0.5) * 0.6, y + 0.1, f + 0.2);
+      if (r() < 0.5) coolers.push([i - 1, fx + fw * (r() - 0.5) * 0.6, y + 0.1]);
     }
     // Cửa sổ con và ống nước hai bên hông
     for (const s of [-1, 1]) if (r() < 0.7) { const z = -f + 1.5 + r() * (d - 3); k.at(s * (w / 2 + 0.005), y + 1.5, z, (s * Math.PI) / 2, () => { k.box('#c4c7c3', 0.95, 0.95, 0.05, 0, -0.48, 0); k.glassPane(0.82, 0.82, 0, 0, 0.035, { lit: lit(0.3) }); }); if (r() < 0.5) acUnit(k, s * (w / 2 + 0.18), y + 0.4, z + 1.4, (s * Math.PI) / 2); }
@@ -1482,10 +1482,11 @@ export function zakkyo(k: StreetKit, o: ZakkyoSpec = {}): number {
       const [bg, fg] = pick(SIGN_COLORS), h = F_H * 0.72 - 0.08, y = G_H - 0.45 + i * F_H * 0.72 + h / 2;
       k.box(INK, 0.2, h, 1.12, x, y - h / 2, z);
       for (const s of [-1, 1]) k.label({ text: t, sub: `${i + 2}F`, bg, fg, vertical: true, glow: 1.15, res: 110 }, 1.02, h - 0.08, x + s * 0.106, y, z, (s * Math.PI) / 2);
-      if (front !== 'balcony' && r() < 0.65) { const [b2, f2] = pick(SIGN_COLORS), yy = G_H + i * F_H - 0.02; k.box(INK, fw * 0.8, 0.52, 0.08, fx, yy + 0.02, f + 0.06); k.label({ text: t, bg: b2, fg: f2, glow: 1, res: 90 }, fw * 0.8 - 0.06, 0.46, fx, yy + 0.28, f + 0.11); }
+      if (front !== 'balcony' && r() < 0.65) { const [b2, f2] = pick(SIGN_COLORS), yy = G_H + i * F_H - 0.02; banded.add(i); k.box(INK, fw * 0.8, 0.52, 0.08, fx, yy + 0.02, f + 0.06); k.label({ text: t, bg: b2, fg: f2, glow: 1, res: 90 }, fw * 0.8 - 0.06, 0.46, fx, yy + 0.28, f + 0.11); }
     });
     k.lamp(x, (G_H + top) / 2, z, 3.4);
   }
+  for (const [i, x, y] of coolers) if (!banded.has(i)) acUnit(k, x, y, f + 0.2); // tầng có biển ngang thì không treo cục nóng, kẻo che mất chữ
   // Mái: lan can, buồng thang, bồn nước, máy lạnh, ăng-ten
   for (const s of [-1, 1]) { k.box(trim, w + 0.1, 0.9, 0.14, 0, H - 0.05, s * f); k.box(trim, 0.14, 0.9, d, (s * w) / 2, H - 0.05, 0); }
   k.box(shade, Math.min(2.4, w * 0.45), 2.4, 2.6, -side * w * 0.2, H, -f + 1.8); if (r() < 0.75) k.at(side * w * 0.2, H, -f + 1.6, 0, () => roofTank(k, 0.9));

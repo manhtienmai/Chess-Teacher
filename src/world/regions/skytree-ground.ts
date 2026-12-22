@@ -70,6 +70,7 @@ const PATTERN = /* glsl */ `
 function groundMaterial(map: THREE.DataTexture, area: Rect) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.customProgramCacheKey = () => 'skytree-ground';
+  m.userData.keep = true; // mặt đất không bị khoét quanh nhân vật
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uGlow: shared.glow, tLight: { value: map }, uArea: { value: new THREE.Vector4(area.x0, area.z0, area.x1 - area.x0, area.z1 - area.z0) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying float vKind; varying vec3 vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind=aKind; vG=(modelMatrix*vec4(position,1.)).xyz;');
@@ -115,10 +116,10 @@ export class Ground {
     }
   }
 
-  /** Dải uốn theo một đường khép kín cho bằng cực: `at(a, f)` trả về điểm ở góc a, cỡ f. Dùng cho lối sỏi quanh hồ. */
-  ring(at: (a: number, f: number) => [number, number], f0: number, f1: number, y: number, kind: Pave, color: Color, seg = 110) {
+  /** Dải uốn theo một đường khép kín cho bằng cực: `at(a, f)` trả về điểm ở góc a, cỡ f. Dùng cho lối sỏi và mép bùn quanh hồ. */
+  ring(at: (a: number, f: number) => [number, number], f0: number, f1: number, y: number | ((x: number, z: number) => number), kind: Pave, color: Color, seg = 110) {
     const c = new THREE.Color(color), up: [number, number, number] = [0, 1, 0];
-    for (let i = 0; i < seg; i++) { const a = (i / seg) * Math.PI * 2, b = ((i + 1) / seg) * Math.PI * 2; for (const [t, f] of [[a, f0], [b, f0], [b, f1], [a, f0], [b, f1], [a, f1]] as const) { const [x, z] = at(t, f); this.vert(x, y, z, up, c, PAVE[kind]); } }
+    for (let i = 0; i < seg; i++) { const a = (i / seg) * Math.PI * 2, b = ((i + 1) / seg) * Math.PI * 2; for (const [t, f] of [[a, f0], [b, f0], [b, f1], [a, f0], [b, f1], [a, f1]] as const) { const [x, z] = at(t, f); this.vert(x, typeof y === 'number' ? y : y(x, z), z, up, c, PAVE[kind]); } }
   }
   /** Tấm phẳng lót thêm trên nền lưới, cao hơn nền vài phân. */
   mat(kind: Pave, x0: number, x1: number, z0: number, z1: number, y: number, color: Color) { const c = new THREE.Color(color); for (const [x, z] of [[x0, z1], [x1, z1], [x1, z0], [x0, z1], [x1, z0], [x0, z0]]) this.vert(x, y, z, [0, 1, 0], c, PAVE[kind]); }

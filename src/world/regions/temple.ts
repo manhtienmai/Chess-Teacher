@@ -123,6 +123,10 @@ export default class Temple extends Region {
       to.x += (gx / l) * (0.56 - d); to.z += (gz / l) * (0.56 - d);
     }
   }
+  sidestep(o: THREE.Vector3, dir: THREE.Vector3, room: number, was = 0) {
+    if (this.follow) this.reveal.aim(dir, room);
+    return super.sidestep(o, dir, room, was);
+  }
   /** Camera đi theo uốn theo địa thế: xem temple-camera. */
   cameraRoom(o: THREE.Vector3, dir: THREE.Vector3, want: number) {
     // Khi trò chuyện, máy ngắm vào điểm giữa hai người chứ không vào người chơi đang đứng yên
@@ -151,7 +155,10 @@ export default class Temple extends Region {
     const k = new Kit();
     draw(k);
     this.addKit(k);
-    for (const c of this.colliders) { const a = c.x1 - c.x0, b = c.z1 - c.z0; if (Math.max(a, b) < 1.5 || (Math.min(a, b) < 0.45 && Math.max(a, b) < 3)) c.h = 0; } // vật mảnh chặn người chứ không chặn camera
+    for (const c of this.colliders) { // vật mảnh chặn người chứ không chặn camera; riêng cột cao thì giữ nguyên để camera lách qua
+      const a = c.x1 - c.x0, b = c.z1 - c.z0, big = Math.max(a, b), pillar = big < 0.9 && c.h > this.height((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2) + 1.7;
+      if (!pillar && (big < 1.5 || (Math.min(a, b) < 0.45 && big < 3))) c.h = 0;
+    }
     for (const l of k.lamps) this.lamps.push(l.p);
     this.kits.push(k);
     return k;
@@ -163,7 +170,7 @@ export default class Temple extends Region {
     for (const [x, z] of [[-3.1, 74.2], [3.1, 74.2], [-3.1, 62], [3.1, 62]]) this.addPost(x, z, 0.5);
     this.stop(0, 80.4, 3);
     const rows: [T.StallKind, T.StallKind][] = [['dango', 'fans'], ['tea', 'masks'], ['senbei', 'charms'], ['toys', 'sweets'], ['dango', 'senbei']];
-    const stalls: [number, number, number][] = [];
+    const stalls: [number, number, number][] = [], nooks = [[-6.6, 16.6, 0.5], [6.8, 57.6, -0.4]];
     const lane = this.kit((k) => {
       rows.forEach(([a, b], i) => {
         const z = 53.4 - i * 7.4;
@@ -171,11 +178,15 @@ export default class Temple extends Region {
         stalls.push([-5.7, z, Math.PI / 2], [5.7, z - 1.2, -Math.PI / 2]);
       });
       // Góc nghỉ chân: chõng đỏ và ô giấy dưới gốc anh đào
-      for (const [x, z, a] of [[-6.6, 16.6, 0.5], [6.8, 57.6, -0.4]]) k.at(x, 0, z, a, () => { P.teaBench(k); P.wagasa(k, 1.2, -0.5); k.at(-0.35, 0.5, 0, 0, () => P.teaSet(k)); });
+      for (const [x, z, a] of nooks) k.at(x, 0, z, a, () => { P.teaBench(k); P.wagasa(k, 1.2, -0.5); k.at(-0.35, 0.5, 0, 0, () => P.teaSet(k)); });
     });
     D.clearNoren(lane.group, stalls);
-    this.addPost(-6.6, 16.6, 1); this.addPost(6.8, 57.6, 1);
+    for (const [x, z, a] of nooks) {
+      const c = Math.cos(a), s = Math.sin(a), X = x + 1.2 * c - 0.5 * s, Z = z - 1.2 * s - 0.5 * c;
+      this.addPost(x, z, 1); this.veil(X - 1.35, X + 1.35, 2.1, 2.75, Z - 1.35, Z + 1.35); // vành ô giấy: camera cúi xuống chui qua
+    }
     for (const e of [-0.75, 0, 0.75]) this.addPost(L.MAPBOARD.x + e * Math.cos(L.MAPBOARD.ry), L.MAPBOARD.z - e * Math.sin(L.MAPBOARD.ry), 0.22);
+    this.veil(L.MAPBOARD.x - 0.95, L.MAPBOARD.x + 0.95, 0.5, 2.5, L.MAPBOARD.z - 0.7, L.MAPBOARD.z + 0.7);
     // Cờ hội hoa đứng ở khe giữa hai quầy, không chen vào mái bạt
     const flags = [[-1, 49.7], [1, 48.5], [-1, 27.5], [1, 26.3]].map(([q, z]) => ({ x: q * 3.55, z, dir: q as 1 | -1 }));
     for (const f of flags) this.addPost(f.x, f.z, 0.14);
@@ -228,6 +239,8 @@ export default class Temple extends Region {
       for (const [x, z] of [[-10.4, -24], [20.6, -25.4]]) k.at(x, Y, z, 0, () => D.treeRing(k));
     });
     for (const s of [-1, 1]) for (const z of [-7.6, -12.6, -28.6, -33]) this.addPost(s * 3.3, z, 0.42);
+    // Mái lư hương, mái bể rửa tay, mái bàn bán hương: camera cúi xuống dưới xà ngang
+    this.veil(BURNER.x - 1.85, BURNER.x + 1.85, Y + 2.05, Y + 4, BURNER.z - 1.85, BURNER.z + 1.85); this.veil(9.9, 14.9, Y + 1.95, Y + 4.1, -10.7, -6.5); this.veil(3.4, 5.4, Y + 2, Y + 2.3, -24.2, -22.6);
     this.addPost(4.4, -23.4, 0.85); this.addPost(-10.4, -24, 2.1); this.addPost(20.6, -25.4, 2.1);
     this.word('tr-kemuri', -1.9, -19.2, 2.2, 2.2);
     this.word('tr-senko', 3.7, -22.4, 1.5, 1.9);
@@ -242,6 +255,7 @@ export default class Temple extends Region {
       k.at(18.4, Y, -13.4, -0.4, () => T.omikujiChest(k));
       for (const [x, z] of [[9, -31], [15.4, -34.2]]) k.at(x, Y, z, 0, () => D.bonbori(k));
     });
+    for (const [i, z] of [-21.4, -23.9, -26.4].entries()) this.veil(13.6 + (i % 2) * 0.5, 14.4 + (i % 2) * 0.5, Y + 0.5, Y + 2, z - 1.3, z + 1.3); // giá quẻ xăm: dừng máy phía trước
     this.addPost(18.4, -13.4, 1); this.addPost(9, -31, 0.12); this.addPost(15.4, -34.2, 0.12);
     this.word('tr-omikuji', 12.8, -24, 1.7, 2.4);
 
@@ -262,7 +276,7 @@ export default class Temple extends Region {
     const V = Y + 0.45;
     this.floors.push((x, z) => (Math.abs(x - GARDEN.x) < 8.3 && z > -52.95 && z < -51.35 ? V : -Infinity));
     this.colliders.push({ x0: 16.1, x1: 16.7, z0: -51.3, z1: -42, h: 4 }, { x0: 34.2, x1: 34.8, z0: -51.3, z1: -42, h: 4 }, { x0: 16.1, x1: 34.8, z0: -42.3, z1: -41.6, h: 4 });
-    this.addPost(L.HERO.x, L.HERO.z, 2.45); this.addPost(15.9, -49.6, 0.5);
+    this.addPost(L.HERO.x, L.HERO.z, 2.45); this.addPost(15.9, -49.6, 0.5); this.addPost(17.3, -51.43, 0.1); // cây cổ thụ, đèn đá, cột góc hiên
     this.word('tr-niwa', 18.6, -52.2, 1.7, 2);
     this.word('tr-suna', 25.4, -52.2, 1.3, 2.2);
     this.word('tr-ishi', 31, -52.2, 1.5, 2.2);
@@ -296,7 +310,7 @@ export default class Temple extends Region {
       const near = L.PATHS.filter((p) => p !== L.FORECOURT); // viền trước sân lát, chừa chỗ hai lối đi nối vào
       for (let x = S.x - 3.2; x < S.x + 3.2; x += 0.92) if (!near.some((p) => p.pts.some(([a, b]) => Math.hypot(a - x - 0.46, b + 60.3) < p.w * 0.62))) k.box('#bdb7a9', 0.9, 0.2, 0.17, x + 0.46, L.COURT - 0.08, -60.2);
     });
-    this.addPost(S.x - 4.1, -62.6, 0.5);
+    this.addPost(S.x - 4.1, -62.6, 0.5); for (const s of [-1, 1]) this.addPost(S.x + s * 2.45, -65, 0.5);
     this.kit((k) => {
       const [a, b, c] = L.RESTS, y = (z: number) => L.stairHeight(z);
       k.at(S.x - 4.2, y(a), a, Math.PI / 2, () => { this.jizo.push(T.jizoRow(k, { cols: 8, rows: 2, gap: 0.42, seed: 5 })); });

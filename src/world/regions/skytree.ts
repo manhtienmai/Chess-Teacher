@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Look } from '../../characters/avatar';
-import { noise2, rng } from '../../core/math';
-import { DETAIL_LAYER } from '../../render/quality';
+import { clamp, noise2, rng } from '../../core/math';
+import { DETAIL_LAYER, quality } from '../../render/quality';
 import { Water, noMirror } from '../../render/water';
 import { CITY_SKY, StreetKit, cityCarpet, farModel, skytreeCity } from '../city';
 import { Crowd } from '../crowd';
@@ -17,7 +17,7 @@ import { BOAT_CABIN, BOAT_SEAT, yakatabune } from './skytree-boat';
 import { Ground, Lamps, lampLitBlossom, lampLitTrunks } from './skytree-ground';
 import { FUJI, paintHorizon } from './skytree-horizon';
 import { REDS, festoon, paperLanterns, type Paper } from './skytree-lanterns';
-import { BASIN, BASIN_Y, BRIDGE, CROSS, GARDEN, HALL, HOZO, LANE, PAGODA, PIER_STEPS, PLAZA_Y, POND, RIVER, ROAD_X, SAKASA, SHIDARE, TERRACE_Y, TOWER, WALL, WATER_Y, areaAt, deckY, height, keepIn, onBridge, pondDist } from './skytree-layout';
+import { BASIN, BASIN_Y, BRIDGE, CROSS, GARDEN, HALL, HOZO, KAMI, LANE, PAGODA, PIER_STEPS, PLAZA_Y, POND, RIVER, ROAD_X, SAKASA, SHIDARE, TERRACE_Y, TOWER, WALL, WATER_Y, areaAt, deckY, height, keepIn, onBridge, pondDist } from './skytree-layout';
 import { COURT_STANDERS, COURT_WALKS, DECK_GUESTS, PARK_STANDERS, PARK_WALKS, PLAZA_STANDERS, PLAZA_WALKS, STANDERS, WALKS, gulls } from './skytree-life';
 import { buildPlaza, plazaTrees, promenadeTrees } from './skytree-plaza';
 import { buildBridge, buildEastBank, buildPark, buildPier, buildRailway, farShore, parkTrees, pondShader, riverShader, type Railway } from './skytree-river';
@@ -88,6 +88,11 @@ export default class SkytreeRegion extends Region {
   private readonly boats: { g: THREE.Group; z: number; v: number; x: number }[] = [];
   /** Chiếc thuyền thả neo trước điểm ngắm bờ bắc, chỉ đong đưa quanh chỗ đậu. */
   private moored!: THREE.Group;
+  /** Bóng tháp vẽ sẵn trên hồ vườn, thay cho ảnh soi thật khi đồ hoạ ở mức Nhẹ. */
+  private painted!: THREE.Group;
+  /** Khối chặn camera dưới ba lồng đèn khổng lồ (tâm x, bán kính, độ cao đáy) và dưới mái bạt Nakamise. */
+  private readonly hung: { v: { y0: number }; x: number; r: number; y: number }[] = [];
+  private readonly awnings: { y0: number }[] = [];
   /** Chuyến thuyền: đã đi được bao nhiêu phần đường (null khi thuyền đậu ở bến). */
   private sail: number | null = null;
   private readonly wake: THREE.Vector3[] = [];
@@ -107,7 +112,7 @@ export default class SkytreeRegion extends Region {
     });
     const S = this.scene, L = this.lamps;
     // Vừa ra khỏi ga: màn hình ngang đứng gần cổng, màn hình dọc lùi về cửa ga để cổng và tháp cùng lọt khung
-    this.spawn = upright() ? { x: 93.2, z: 97, yaw: 0.3, pitch: -0.18 } : { x: 92.6, z: 83.5, yaw: 0.22, pitch: -0.18 };
+    this.spawn = upright() ? { x: 93.2, z: 97, yaw: 0.3, pitch: -0.32 } : { x: 92.6, z: 83.5, yaw: 0.22, pitch: -0.18 };
     resetShops();
     this.arrival = 3;
     this.limits = { x0: -120, x1: 104, z0: -560, z1: 144 };
@@ -140,14 +145,20 @@ export default class SkytreeRegion extends Region {
     buildEastBank(east, L);
     buildPlaza(square, L, papers, lite);
     this.garlands(lane, papers);
+    for (const z of [BRIDGE.z0 + 0.6, BRIDGE.z1 - 0.6]) this.addPost(BRIDGE.x - BRIDGE.half - 0.2, z, 0.9); // hai trụ đá đầu cầu phía lối đi bộ
+    // Camera chui dưới ba lồng đèn khổng lồ (Kaminarimon, Hōzōmon, hiên chánh điện) và dưới mái bạt hai dãy Nakamise
+    for (const [x, q, y, y1] of [[KAMI.x, 1.65, 2.35, 6.4], [HOZO.x + 1.72, 1.35, 2.4, 6.3], [HALL.x + 17.4, 1.3, 4.35, 7.9]]) this.hung.push({ v: this.veil(x - q, x + q, y, y1, LANE.z - q, LANE.z + q), x, r: q, y });
+    for (const [a, b] of LANE.runs) for (const s of [-1, 1]) { const z = LANE.z + s * (LANE.half - 0.5); this.awnings.push(this.veil(a, b, 1.8, 2.65, z - 0.55, z + 0.55)); }
     // Đèn có sẵn trong các món đồ cũng góp sáng cho mặt đất và vật quanh đó
     for (const k of [ave, gate, temple, garden, houses, park, east]) for (const l of k.lamps) L.add(l.p.x, l.p.y, l.p.z, Math.min(7, 2.4 + l.r * 1.1), k === temple || k === gate ? 0.5 : 0.9);
-    const put = (k: Kit, name: string) => { const g = this.addKit(k); g.name = name; L.bake(g); g.traverse((o) => { if ((o as THREE.Mesh).material === glowMaterial) o.castShadow = false; }); return carve(g, lite ? 70 : 44); };
+    const high: Kit['lamps'] = []; // đèn treo cao quá đầu: chỉ lấy quầng sáng, không bắt camera lách qua
+    const put = (k: Kit, name: string) => { for (let i = k.lamps.length; i--;) if (k.lamps[i].p.y > 3.6) high.push(...k.lamps.splice(i, 1)); const g = this.addKit(k); g.name = name; L.bake(g); g.traverse((o) => { if ((o as THREE.Mesh).material === glowMaterial) o.castShadow = false; }); return carve(g, lite ? 70 : 44); };
     this.stalls = noShadow(noMirror(put(goods, 'goods'))); this.yard = put(garden, 'garden'); this.fine.add(this.stalls, this.yard);
     this.lane = noMirror(put(lane, 'lane'));
     this.blocks = { ave: put(ave, 'ave'), gate: put(gate, 'gate'), houses: put(houses, 'houses'), park: put(park, 'park') };
     this.asakusa.add(this.lane, put(temple, 'temple'), ...Object.values(this.blocks));
     this.across.add(put(bridge, 'bridge'), put(east, 'east')); S.add(this.across); this.plaza.add(put(square, 'square'));
+    this.glows(high);
     // Tháp năm tầng: bản kỹ không đổ bóng, bóng do bản gọn vô hình đảm nhận
     L.bake(parts.pagoda); this.asakusa.add(noShadow(parts.pagoda));
     const shade = new Kit(); shade.at(PAGODA.x, 0, PAGODA.z, 0, () => pagodaFar(shade), PAGODA.s); this.asakusa.add(shadowOnly(shade.finish()));
@@ -198,7 +209,13 @@ export default class SkytreeRegion extends Region {
   ground(x: number, z: number) { return this.sail !== null ? WATER_Y + 0.1 : this.decks?.[this.level - 1]?.floorAt(x, z) ?? this.lift(x, z); }
   area(x: number, z: number) { return areaAt(x, z, this.level); }
   cameraMax() { return this.level ? 4.6 : 14; }
-  cameraRoom(o: THREE.Vector3, d: THREE.Vector3, want: number) { return this.decks[this.level - 1]?.cameraRoom(o, d, want) ?? this.boatRoom(o, d, want) ?? super.cameraRoom(o, d, want); }
+  cameraRoom(o: THREE.Vector3, d: THREE.Vector3, want: number) { this.easeVeils(o, d, want); return this.decks[this.level - 1]?.cameraRoom(o, d, want) ?? this.boatRoom(o, d, want) ?? super.cameraRoom(o, d, want); }
+  /** Camera mới chớm vào rìa đèn lồng hay mái bạt thì nới đáy khối chặn lên, để nó hạ xuống và nâng lên từ từ chứ không giật. */
+  private easeVeils(o: THREE.Vector3, d: THREE.Vector3, want: number) {
+    const x = o.x + d.x * want, z = o.z + d.z * want, flat = Math.hypot(d.x, d.z) || 1, deep = clamp((Math.max(Math.abs(o.z - LANE.z), Math.abs(z - LANE.z)) - LANE.half + 1.35) / 0.45, 0, 1);
+    for (const v of this.awnings) v.y0 = 3.2 - 1.4 * deep;
+    for (const h of this.hung) h.v.y0 = h.y + 1.6 * clamp((((h.x - x) * d.x + (LANE.z - z) * d.z) / flat - h.r * 0.65) / (h.r * 0.35 + 0.3), 0, 1);
+  }
   /** Khi đi thuyền: camera dừng trước vách khoang, dưới vòm cầu và trước tường kè thay vì chui vào trong. */
   private boatRoom(o: THREE.Vector3, d: THREE.Vector3, want: number): number | null {
     const b = this.sail === null ? null : this.rides.get('r-yakata')?.object;
@@ -217,7 +234,11 @@ export default class SkytreeRegion extends Region {
   }
   surface(x: number, z: number) { return this.level === 0 && z < -11 && z > -18 && x < 60 ? 'wood' as const : 'stone' as const; }
   petalRain() { return this.level || this.eye.y > 120 ? 0 : 1; }
-  onLevel(l: number) { this.decks?.forEach((d, i) => { d.group.visible = l === i + 1; }); this.sky.moods[DUSK].dir = l ? LOW_SUN : this.duskDir; }
+  onLevel(l: number) {
+    // Rời thuyền: hết đi thuyền ngay, để chỗ đặt chân được tính theo mặt bờ chứ không theo mặt nước
+    if (this.sail !== null) { this.sail = null; this.rides.get('r-yakata')!.end = { ...EAST_PIER }; }
+    this.decks?.forEach((d, i) => { d.group.visible = l === i + 1; }); this.sky.moods[DUSK].dir = l ? LOW_SUN : this.duskDir;
+  }
   protected confine(from: { x: number; z: number }, to: { x: number; z: number }) {
     if (this.level) { this.decks[this.level - 1]?.confine(to); return; }
     keepIn(from, to);
@@ -318,14 +339,15 @@ export default class SkytreeRegion extends Region {
     // Mặt cầu
     const deck = (a: number, b: number, k: 'slab' | 'asphalt', c: string, dy = 0) => g.patch({ x0: a, x1: b, z0: BRIDGE.z0, z1: BRIDGE.z1 }, b - a, (x, z) => height((a + b) / 2 + (x - (a + b) / 2) * 0.98, Math.min(BRIDGE.z1 - 0.01, Math.max(BRIDGE.z0 + 0.01, z))) + dy, () => [k, new THREE.Color(c)], 2.4);
     deck(BRIDGE.x - BRIDGE.half, ROAD_X[0], 'slab', '#b7ab9d', 0.012); deck(ROAD_X[1], BRIDGE.x + BRIDGE.half, 'slab', '#b7ab9d', 0.012); deck(ROAD_X[0], ROAD_X[1], 'asphalt', '#5c5e64', 0.012);
-    // Vườn: rêu, lối sỏi vòng quanh hồ, lòng hồ
+    // Vườn: rêu, lối sỏi vòng quanh hồ, lòng hồ; mép bùn là một dải uốn theo bờ, phủ lên chỗ các ô lưới gặp nhau
     const moss = new THREE.Color('#86a156'), moss2 = new THREE.Color('#9bb065'), mud = new THREE.Color('#5d5b46');
     g.patch({ x0, x1, z0, z1 }, 1.15, height, (x, z) => {
-      const p = pondDist(x, z);
-      if (p < 1.0) return ['gravel', mud];
-return ['grass', moss.clone().lerp(moss2, noise2(x * 0.2, z * 0.2))];
+      if (pondDist(x, z) < 0.92) return ['gravel', mud];
+      return ['grass', moss.clone().lerp(moss2, noise2(x * 0.2, z * 0.2))];
     });
     const loop = (a: number, f: number): [number, number] => { const ux = Math.cos(a) * POND.rx, uz = Math.sin(a) * POND.rz, q = f / pondDist(POND.x + ux, POND.z + uz); return [POND.x + ux * q, POND.z + uz * q]; };
+    const bank = (a: number, f: number) => loop(a, f > 0.97 ? f + 0.012 * Math.sin(a * 9 + 1) + 0.008 * Math.sin(a * 23) : f), rim = [0.86, 0.9, 0.94, 0.975, 1.0];
+    for (let i = 0; i < 4; i++) g.ring(bank, rim[i], rim[i + 1], (x, z) => height(x, z) + 0.03, 'gravel', mud, 170);
     g.ring(loop, 1.1, 1.24, 0.03, 'gravel', '#d3c8b1'); g.ring(loop, 1.24, 1.256, 0.05, 'concrete', '#8f8b80'); g.ring(loop, 1.084, 1.1, 0.05, 'concrete', '#8f8b80');
     g.mat('gravel', CROSS.x - 2.4, CROSS.x + 2.4, z0 - 0.2, 88.6, 0.034, '#d3c8b1'); g.mat('gravel', 41.5, 44, 100.6, 107.4, 0.034, '#d3c8b1');
     for (const t of trees) g.petals(t.x, t.z, 6.4 * t.s, 0.8);
@@ -360,7 +382,7 @@ return ['grass', moss.clone().lerp(moss2, noise2(x * 0.2, z * 0.2))];
     const pond = new Water(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), this.sky.colors, { deep: '#2c4f48', alpha: 0.7, ripple: 0.1, mirror: 1, petals: 0.1, scale: 0.8, flow: [0.02, 0.015] });
     pond.material.fragmentShader = pondShader(pond.material.fragmentShader);
     pond.position.set(POND.x, POND.y, POND.z);
-    this.asakusa.add(pond);
+    this.asakusa.add(pond, this.painted = this.tower.reflection(POND.y));
     // Bể ở quảng trường tháp
     const b = BASIN, pool = new Water(new THREE.PlaneGeometry(b.x1 - b.x0, b.z1 - b.z0).rotateX(-Math.PI / 2), this.sky.colors, { deep: '#33545c', alpha: 0.8, ripple: 0.12, mirror: 1, petals: 0.16, scale: 0.7, flow: [0.03, 0.01] });
     pool.material.fragmentShader = pondShader(pool.material.fragmentShader);
@@ -391,7 +413,7 @@ return ['grass', moss.clone().lerp(moss2, noise2(x * 0.2, z * 0.2))];
     let best = 0, d = Infinity;
     this.wake.forEach((q, i) => { const e = q.distanceToSquared(p); if (e < d) { d = e; best = i; } });
     this.sail = best / 80;
-    r.end = this.sail < 0.5 ? { x: PIER_STEPS.x, z: -14.6, yaw: 0, pitch: -0.12 } : { ...EAST_PIER };
+    r.end = this.sail < 0.5 ? { x: PIER_STEPS.x, z: -14.6, yaw: 0, pitch: 0.08 } : { ...EAST_PIER };
     const out = SAIL_OUT;
     if (was === null) this.tower.setScheme('iki'); else if (was < out && this.sail >= out) { this.tower.scheme = 'sakura'; this.tower.runLight(); this.clock = 0; }
   }
@@ -407,8 +429,8 @@ return ['grass', moss.clone().lerp(moss2, noise2(x * 0.2, z * 0.2))];
   private buildSpots() {
     this.stop(89.4, 96.4, 3);
     const T = this.decks[0], G = this.decks[1], sw = T.entries[2], nw = T.entries[3], foot = G.entries[0], tip = G.entries[1];
-    this.gate({ id: 'g-tower', ja: '{塔|とう}まで {歩|ある}く', romaji: 'Tō made aruku', vi: 'Đi bộ tới chân tháp', to: { x: TOWER.x, z: TOWER.z + 99, yaw: 0, pitch: -0.24 }, say: { ja: '{少|すこ}し {歩|ある}きます。', romaji: 'Sukoshi arukimasu.', vi: 'Đi bộ một đoạn ngắn.' }, seconds: 2.6 }, 50, -169.4);
-    this.gate({ id: 'g-river', ja: '{川|かわ}へ {戻|もど}る', romaji: 'Kawa e modoru', vi: 'Quay lại bờ sông', to: { x: 50, z: -165, yaw: Math.PI }, say: { ja: '{川|かわ}へ {戻|もど}ります。', romaji: 'Kawa e modorimasu.', vi: 'Quay lại bờ sông.' }, seconds: 2.6 }, TOWER.x + 3.6, TOWER.z + 100.4);
+    this.gate({ id: 'g-tower', ja: '{塔|とう}まで {歩|ある}く', romaji: 'Tō made aruku', vi: 'Đi bộ tới chân tháp', to: { x: TOWER.x, z: TOWER.z + 99, yaw: 0, pitch: -0.24 }, say: { ja: '{少|すこ}し {歩|ある}きます。', romaji: 'Sukoshi arukimasu.', vi: 'Đi bộ một đoạn ngắn.' }, seconds: 2.6, foot: true }, 50, -169.4);
+    this.gate({ id: 'g-river', ja: '{川|かわ}へ {戻|もど}る', romaji: 'Kawa e modoru', vi: 'Quay lại bờ sông', to: { x: 50, z: -165, yaw: Math.PI }, say: { ja: '{川|かわ}へ {戻|もど}ります。', romaji: 'Kawa e modorimasu.', vi: 'Quay lại bờ sông.' }, seconds: 2.6, foot: true }, TOWER.x + 3.6, TOWER.z + 100.4);
     const up = { ja: '{上|うえ}へ まいります。', romaji: 'Ue e mairimasu.', vi: 'Thang máy đi lên.' }, down = { ja: '{下|した}へ まいります。', romaji: 'Shita e mairimasu.', vi: 'Thang máy đi xuống.' };
     this.gate({ id: 'g-up', ja: 'エレベーターに {乗|の}る', romaji: 'Erebētā ni noru', vi: 'Lên đài ngắm cảnh 350 m', to: sw, say: up, seconds: 4 }, TOWER.x, TOWER.z + 20.6, 3);
     this.gate({ id: 'g-down', ja: '{下|した}へ {行|い}く', romaji: 'Shita e iku', vi: 'Xuống mặt đất', to: { x: TOWER.x, z: TOWER.z + 24, yaw: Math.PI, pitch: 0.06 }, say: down, seconds: 4 }, sw.x, sw.z, 2, 1);
@@ -438,7 +460,7 @@ return ['grass', moss.clone().lerp(moss2, noise2(x * 0.2, z * 0.2))];
     // Bốn cảnh lướt đều giữ trọn mũi tháp trong khung, cảnh cuối trùng với góc nhìn khi vừa đặt chân tới ga
     this.intro = [
       { from: [-72, 44, 172], at: aim([-72, 44, 172], -4, 10.5), fov: 62 }, { from: [6, 25, 122], at: aim([6, 25, 122], 5, 13.5), fov: 62 }, { from: [31, 20, 60], at: aim([31, 20, 60], 4, 16.5), fov: 62 },
-      { from: [86, 13, 22], at: aim([86, 13, 22], -1, 19), fov: 62 }, ...(upright() ? [{ from: [95.1, 0.6, 103.1] as V3, at: aim([95.1, 0.6, 103.1], -17.2, 18.6), fov: 52 }] : [{ from: [94, 0.6, 89.7] as V3, at: aim([94, 0.6, 89.7], -12.6, 18.6), fov: 52 }]),
+      { from: [86, 13, 22], at: aim([86, 13, 22], -1, 19), fov: 62 }, ...(upright() ? [{ from: [95.1, 0.6, 103.1] as V3, at: aim([95.1, 0.6, 103.1], -17.2, 27), fov: 52 }] : [{ from: [94, 0.6, 89.7] as V3, at: aim([94, 0.6, 89.7], -12.6, 18.6), fov: 52 }]),
     ];
   }
 
@@ -451,6 +473,7 @@ return ['grass', moss.clone().lerp(moss2, noise2(x * 0.2, z * 0.2))];
     const garden = this.inGarden(e), street = e.y < 8 && e.x > 76; // sau tường vườn hay dãy nhà thì phần kia của khu phố khuất hẳn
     this.across.visible = !garden; this.yard.visible = !street && e.z > 20; this.lane.visible = high || e.z > 18; this.blocks.park.visible = !garden;
     if (garden !== !!this.blocks.ave.userData.dim) { this.blocks.ave.userData.dim = garden; this.blocks.ave.traverse((o) => { if ((o as THREE.Mesh).material !== glowMaterial) o.castShadow = !garden; }); } // bóng nhà ngoài phố không với tới vườn
+    this.painted.visible = garden && !quality.mirror;
     this.stalls.visible = !garden && e.z > 40 && !(e.y < 8 && e.x > 78 && e.z > 76);
     // Từ trong vườn, tường và dãy nhà che hết cây ven sông; từ quảng trường tháp thì cả bờ tây chỉ còn hàng cây xa
     this.trees.town.group.visible = west || high; this.trees.bank.group.visible = high || (west && !garden); this.trees.foot.group.visible = !west || high; this.rows.visible = !garden; this.lanterns.group.visible = !high && !garden;

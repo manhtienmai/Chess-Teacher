@@ -103,11 +103,13 @@ export function hanami(k: Kit) {
   for (const [x, z] of [[38.6, 24.6], [48.4, 21.8]]) k.at(x, g(x, z), z, x * 0.2, () => { k.cyl('#b58a62', 0.55, 0.55, 0.06, 0, 0.68, 0, 14); k.cyl(DARK, 0.05, 0.22, 0.68, 0, 0, 0, 8); for (let i = 0; i < 3; i++) { const a = i * 2.1; k.cyl(WOOD, 0.2, 0.2, 0.42, Math.cos(a) * 0.95, 0, Math.sin(a) * 0.95, 9); } k.box('#f7f3e6', 0.24, 0.07, 0.17, 0.1, 0.74, 0.08, 0.4); k.block(1.2, 1.2, 0, 0, 1); });
   koinobori(k, 60.5, 37.5);
   // Dây đèn lồng nối hai cây anh đào phía sau quầy
-  k.at(-14.4, g(-14.4, 21.6), 21.6, 0.7, () => { P.wagasa(k, 0.9, -0.9, '#e98fa8'); sheet(k, 3, 2.4, 4, '#c8503a', '#e2836f'); });
+  k.at(PARASOL.x, g(PARASOL.x, PARASOL.z), PARASOL.z, 0, () => P.wagasa(k, 0, 0, '#e98fa8')); k.at(-14.4, g(-14.4, 21.6), 21.6, 0.7, () => { sheet(k, 3, 2.4, 4, '#c8503a', '#e2836f'); });
 }
 type Picnic = readonly [number, number, number, number, number, number, Color, Color];
 /** [x, z, xoay, rộng, sâu, hạt giống, hai màu bạt]. */
 export const PICNICS: readonly Picnic[] = [
   [36.4, 29.6, 0.25, 3.6, 2.8, 1, '#3f7fb8', '#6aa3d2'], [48.6, 31, -0.35, 3.2, 2.6, 2, '#3f7fb8', '#6aa3d2'], [57.4, 28.6, 0.5, 3.4, 2.6, 3, '#4f8f7a', '#7fb8a4'], [101.4, 20.6, 0.1, 3.2, 2.5, 5, '#3f7fb8', '#6aa3d2'], [85.6, 22.6, -0.3, 2.8, 2.4, 6, '#c8503a', '#e2836f'], [-55, sakuraWalk(-55) + 11.4, 0.2, 3.2, 2.4, 7, '#3f7fb8', '#6aa3d2'],
 ];
+/** Dù giấy hồng bên tấm bạt gần ga. */
+export const PARASOL = { x: -14.29, z: 20.33 };
 export const STALL = { x: 43.2, z: 23.4, ry: Math.PI + 0.35 };

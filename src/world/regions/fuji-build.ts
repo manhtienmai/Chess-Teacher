@@ -5,7 +5,7 @@ import * as P from '../props';
 import * as T from '../temple-kit';
 import { rock } from './fuji-flora';
 import { nobori } from './fuji-hanami';
-import { BEND, BOAT_DOCK, BONBORI, CAFE, CLEARING, GATE, HOKORA_AT, LOOKOUT, PIER, PLATFORM, PLAZA_Y, RAIL_Z, RYOKAN, STAIR, SWAN_DOCK, TRAIL_STEPS, TUNNEL_X, WINDOWS, gardenWalk, height, railZ, sakuraWalk, shore } from './fuji-layout';
+import { BEND, BOAT_DOCK, BONBORI, CAFE, CAPE_TORII, CLEARING, GATE, HOKORA_AT, LOOKOUT, PIER, PLATFORM, PLAZA_Y, RAIL_Z, RYOKAN, STAIR, SWAN_DOCK, TRAIL_STEPS, TUNNEL_X, WINDOWS, gardenWalk, height, railZ, sakuraWalk, shore } from './fuji-layout';
 
 /* Công trình ven hồ. Mỗi hàm vẽ thẳng vào toạ độ thế giới, trừ khi có ghi chú khác. */
 const DARK = '#2c2726', BEAM = '#4d3528', WOOD = '#7a583e', WOOD_L = '#a7825f', PLASTER = '#f1e6d0', RED = '#c93a22', IRON = '#3f444c', STONE = '#a7a298', STONE_D = '#86827a', WHITE = '#f5f1e8';
@@ -50,6 +50,8 @@ function deckZ(k: Kit, x: number, half: number, z0: number, z1: number, y: numbe
   for (let z = z0 + 0.12; z < z1 - 0.06; z += 0.235) k.boxr(PLANKS[Math.floor(r() * 5)], half * 2 + (r() - 0.5) * 0.09, 0.055, 0.205, x + (r() - 0.5) * 0.03, y - 0.028 + (i++ % 7 === 0 ? 0.006 : 0), z, 0, (r() - 0.5) * 0.012);
   for (const s of [-1, 1]) k.box('#6d5846', 0.13, 0.17, z1 - z0, x + s * (half - 0.2), y - 0.24, (z0 + z1) / 2);
 }
+/** Ngưỡng gỗ nơi lối đá gặp tấm ván đầu tiên. */
+const sill = (k: Kit, x: number, half: number, y: number, z: number) => k.box('#6d5846', half * 2 + 0.12, 0.3, 0.34, x, y - 0.24, z);
 function deckX(k: Kit, x0: number, x1: number, z: number, half: number, y: number, seed: number) {
   const r = rng(seed);
   for (let x = x0 + 0.12; x < x1 - 0.06; x += 0.235) k.boxr(PLANKS[Math.floor(r() * 5)], 0.205, 0.055, half * 2 + (r() - 0.5) * 0.08, x, y - 0.028, z, 0, (r() - 0.5) * 0.012);
@@ -261,7 +263,7 @@ export function rowboat(k: Kit, c: Color = '#8a6a4b', inner: Color = '#b0926c') 
 export function mainPier(k: Kit) {
   const { x, half, z1, y, end } = PIER;
   deckZ(k, x, half, end.z1, z1 - 1.5, y, 5); deckX(k, end.x0, end.x1, (end.z0 + end.z1) / 2, (end.z1 - end.z0) / 2, y, 8);
-  for (let i = 0; i < 2; i++) k.box(PLANKS[i], half * 2 + 0.1, 0.09, 0.4, x, y + 0.02 + i * 0.13, z1 - 1.35 + i * 0.4);
+  sill(k, x, half, y, 0.58);
   for (let z = z1 - 2.6, i = 0; z > end.z1 - 0.2; z -= 2.62, i++) for (const s of [-1, 1]) pile(k, x + s * (half + 0.06), z, y + (i % 2 ? 0.12 : 0.62));
   for (const [px, pz, t] of [[end.x0 - 0.06, end.z0 + 0.1, 0.92], [end.x1 + 0.06, end.z0 + 0.1, 0.92], [end.x0 - 0.06, end.z1 - 0.1, 0.62], [end.x1 + 0.06, end.z1 - 0.1, 0.62]]) pile(k, px, pz, y + t, 0.115);
   for (const [px, pz] of [[end.x0 - 0.06, end.z0 + 0.1], [end.x1 + 0.06, end.z0 + 0.1]]) for (let i = 0; i < 3; i++) k.put(new THREE.TorusGeometry(0.13, 0.024, 5, 12), '#cdb98f', px, y + 0.62 + i * 0.05, pz, Math.PI / 2, 0, i * 0.5);
@@ -281,12 +283,12 @@ export function swanDock(k: Kit) {
   const top = y + 2.75, xs = [tee.x0 + 0.15, x - 4.4, x + 4.4, tee.x1 - 0.15]; // chừa giữa bến trống để đỉnh núi đứng một mình
   for (const q of xs) { k.cyl(BEAM, 0.05, 0.065, 2.8, q, y - 0.03, tee.z1 - 0.12, 7); k.ball('#d9a93f', 0.06, q, top + 0.08, tee.z1 - 0.12); }
   xs.slice(1).forEach((q, i) => lanternString(k, [xs[i], top, tee.z1 - 0.12], [q, top, tee.z1 - 0.12], 6, 0.46));
-  k.at(x - 2.4, height(x - 2.4, 5.2) - 0.02, 5.2, -0.35, () => woodSign(k, '貸しボート', 1.6, 0.56, 0.95, { sub: 'スワンボート' })); k.block(1.5, 0.4, x - 2.4, 5.2, 1.4);
+  k.at(x - 2.4, height(x - 2.4, 5.2) - 0.02, 5.2, -0.35, () => woodSign(k, '貸しボート', 1.6, 0.56, 0.95, { sub: 'スワンボート' })); k.block(1.5, 0.4, x - 2.4, 5.2, 1.75);
 }
 
 export function boatDock(k: Kit) {
   const { y, walk, tee } = BOAT_DOCK, x = (walk.x0 + walk.x1) / 2, w = (walk.x1 - walk.x0) / 2, tz = (tee.z0 + tee.z1) / 2;
-  deckZ(k, x, w, tee.z1, walk.z1, y, 21); deckX(k, tee.x0, tee.x1, tz, (tee.z1 - tee.z0) / 2, y, 22);
+  deckZ(k, x, w, tee.z1, walk.z1, y, 21); deckX(k, tee.x0, tee.x1, tz, (tee.z1 - tee.z0) / 2, y, 22); sill(k, x, w, y, -0.62);
   const rail = (a: V3, b: V3) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 1.9)); for (let i = 0; i <= n; i++) k.box('#f1ece0', 0.09, 1.02, 0.09, lerp(a[0], b[0], i / n), y, lerp(a[2], b[2], i / n)); for (const h of [0.52, 0.98]) k.rod('#f1ece0', 0.04, [a[0], y + h, a[2]], [b[0], y + h, b[2]], 6); };
   for (const s of [-1, 1]) rail([x + s * (w - 0.08), y, walk.z1 - 0.3], [x + s * (w - 0.08), y, tee.z1 + 0.05]);
   rail([tee.x0 + 0.1, y, tee.z1 - 0.1], [x - w + 0.08, y, tee.z1 - 0.1]); rail([x + w - 0.08, y, tee.z1 - 0.1], [tee.x1 - 0.1, y, tee.z1 - 0.1]);
@@ -298,7 +300,7 @@ export function boatDock(k: Kit) {
   k.at(bx, by, bz, Math.PI, () => {
     k.box('#8c877d', 3, 0.2, 2.6); k.box('#f3ead6', 2.7, 2.35, 2.3, 0, 0.15, 0); k.box(RED, 2.76, 0.75, 2.36, 0, 0.15, 0); for (const s of [-1, 1]) for (const z of [-1, 1]) k.box(BEAM, 0.14, 2.4, 0.14, s * 1.33, 0.15, z * 1.12);
     k.lit('#ffe3b0', 1.5, 0.95, 0.06, 0, 1.15, 1.16); k.box(BEAM, 1.75, 0.08, 0.42, 0, 1.05, 1.3); for (const s of [-1, 0, 1]) k.box(BEAM, 0.06, 1, 0.1, s * 0.75, 1.12, 1.18);
-    k.roof(3.7, 3.4, 1.1, 2.45, { a: '#4c545d', b: '#40474f', lift: 0.14, sag: 0.1, gable: '#f3ead6' }); k.sign(textSign({ text: '遊覧船のりば', bg: '#fdf6e6', fg: '#a32a1c', w: 640, h: 120, size: 0.7 }), 2.5, 0.46, 0, 2.42, 1.3);
+    k.roof(3.7, 3.4, 1.1, 2.45, { a: '#4c545d', b: '#40474f', lift: 0.14, sag: 0.1, gable: '#f3ead6' }); k.sign(textSign({ text: '遊覧船のりば', bg: '#fdf6e6', fg: '#a32a1c', w: 640, h: 120, size: 0.7 }), 2.5, 0.46, 0, 2.16, 1.78);
     k.block(2.9, 2.5, 0, 0, 3.4); k.lamp(0, 1.7, 1.5, 2);
   });
 }
@@ -347,7 +349,7 @@ export function promenade(k: Kit) {
     k.box(STONE_D, 2.3, 0.24, 1.3); k.box('#77736b', 1.9, 0.16, 1, 0, 0.24, 0); k.put(rock(21, 2), '#8b887f', 0, 1.42, -0.2, 0.05, 0.4, 0.03, 1.0, 1.42, 0.5); k.put(rock(8, 1), '#7d7a72', 0.86, 0.42, 0.12, 0.2, 1, 0.1, 0.4, 0.34, 0.36); k.put(rock(5, 1), '#6f7a5e', -0.9, 0.4, 0.2, 0.2, 2, 0.1, 0.34, 0.24, 0.3);
     const f = new THREE.Shape(); f.moveTo(-0.5, -1.02); f.lineTo(0.52, -1.02); f.lineTo(0.56, 0.5); f.quadraticCurveTo(0.46, 1.02, 0.02, 1.1); f.quadraticCurveTo(-0.44, 1.02, -0.56, 0.56); f.closePath();
     k.put(new THREE.ExtrudeGeometry(f, { depth: 0.16, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.05, bevelSegments: 1 }), '#3e4247', 0, 1.44, 0.3, -0.05);
-    k.sign(textSign({ text: '河口湖', bg: null, fg: '#f0cd84', vertical: true, w: 192, h: 480, size: 0.92 }), 0.74, 1.72, 0, 1.44, 0.53, 0, -0.05); k.block(2.1, 1.1, 0, 0, 1.8);
+    k.sign(textSign({ text: '河口湖', bg: null, fg: '#f0cd84', vertical: true, w: 192, h: 480, size: 0.92 }), 0.74, 1.72, 0, 1.44, 0.53, 0, -0.05); k.block(2.1, 1.1, 0, 0, 3);
   });
   k.at(-6.8, g(-6.8, 3.7), 3.7, 0, () => panorama(k)); k.block(2, 0.8, -6.8, 3.7, 1.2);
   for (const [x, z, a] of [[-12.6, 9.6, Math.PI], [17, 9.4, Math.PI], [40, 7.9, Math.PI]] as const) { k.at(x, g(x, z), z, a, () => bench(k, 1.7)); k.block(1.7, 0.6, x, z, 1); }
@@ -382,11 +384,11 @@ export function cherryWalk(k: Kit) {
   // Ô cửa 6: dây đèn lồng giăng sát mép nước, đêm đến soi thành hai hàng
   { const L = WINDOWS[6], at = (x: number): V3 => { const z = shore(x) + 1.1; return [x, height(x, z), z]; }, ends = [L - 5.4, L - 1.8, L + 1.8, L + 5.4].map(at); for (const [x, y, z] of ends) { k.cyl(BEAM, 0.05, 0.07, 2.1, x, y - 0.2, z, 7); k.ball('#d9a93f', 0.06, x, y + 1.94, z); } for (let i = 0; i < 3; i++) lanternString(k, [ends[i][0], ends[i][1] + 1.82, ends[i][2]], [ends[i + 1][0], ends[i + 1][1] + 1.82, ends[i + 1][2]], 4, 0.3, ['#ffd3dc', '#fff1d2', '#ffe0b8']); }
   const ex = -25.4, ez = sakuraWalk(-25.4); // cổng vào: hai cột treo dây đèn
-  for (const s of [-1, 1]) { const z = ez + s * 2.5; k.cyl(BEAM, 0.08, 0.1, 3.5, ex, height(ex, z) - 0.1, z, 8); k.ball('#d9a93f', 0.09, ex, height(ex, z) + 3.45, z); k.block(0.3, 0.3, ex, z, 2); }
-  lanternString(k, [ex, height(ex, ez) + 3.25, ez - 2.5], [ex, height(ex, ez) + 3.25, ez + 2.5], 5, 0.34);
+  for (const s of [-1, 1]) { const z = ez + s * 2.5; k.cyl(BEAM, 0.08, 0.1, 4.2, ex, height(ex, z) - 0.1, z, 8); k.ball('#d9a93f', 0.09, ex, height(ex, z) + 4.15, z); k.block(0.3, 0.3, ex, z, 2); }
+  lanternString(k, [ex, height(ex, ez) + 3.95, ez - 2.5], [ex, height(ex, ez) + 3.95, ez + 2.5], 5, 0.34);
   nobori(k, [[-22.8, 11.6], [-23, 13.6]].map(([x, z]) => ({ x, z, y: height(x, z), ry: Math.PI / 2 })), { text: '桜のトンネル', bg: '#fbf3f4', fg: '#c8506a', h: 3.2 });
   k.at(-61.6, height(-61.6, shore(-61.6) + 2.6) - 0.02, shore(-61.6) + 2.6, 0.2, () => woodSign(k, 'うの島', 1.2, 0.42, 0.72, { sub: 'Unoshima 380m' })); k.block(1.2, 0.3, -61.6, shore(-61.6) + 2.6, 1);
-  k.at(-125.2, height(-125.2, 24.2) - 0.02, 24.2, Math.PI * 0.92, () => woodSign(k, '天空の鳥居 ↑', 1.9, 0.5, 1.1, { sub: '徒歩 3分' })); k.block(1.8, 0.4, -125.2, 24.2, 1.6);
+  k.at(-125.2, height(-125.2, 24.2) - 0.02, 24.2, Math.PI * 0.92, () => woodSign(k, '天空の鳥居 ↑', 1.9, 0.5, 1.1, { sub: '徒歩 3分' })); k.block(1.8, 0.4, -125.2, 24.2, 1.85);
 }
 
 // ——— Mũi Ubuyagasaki ———
@@ -401,7 +403,7 @@ export function cape(k: Kit) {
     k.box('#6f4a34', 0.5, 0.26, 0.26, 0, 0.62, 0.78); k.lamp(0, 1.15, 0.55, 1.5);
   });
   k.block(2, 2, x, z, 2.6);
-  k.at(-167.8, height(-167.8, -17.7) - 0.05, -17.7, 1.03, () => P.torii(k, 2.1, 2.5, 0.1));
+  { const { x, z, ry, w } = CAPE_TORII; k.at(x, height(x, z) - 0.05, z, ry, () => P.torii(k, w, 3.5, 0.12)); }
   for (const [a, b] of [[-175.3, -20.5], [-178.2, -21.3]]) { k.at(a, height(a, b) - 0.04, b, -0.3, () => T.stoneLantern(k, 'kasuga', { s: 0.82, seed: 3, pool: false })); k.block(0.7, 0.7, a, b, 1.6); }
   k.at(-164.6, height(-164.6, -20.4) - 0.02, -20.4, Math.PI - 0.1, () => bench(k, 1.6)); k.block(1.6, 0.6, -164.6, -20.4, 1);
   k.at(-150.2, height(-150.2, 4.6) - 0.02, 4.6, -0.8, () => woodSign(k, '産屋ヶ崎', 1.5, 0.48, 1, { sub: 'うぶやがさき' }));
@@ -492,7 +494,7 @@ export function skyGate(k: Kit) {
     for (let i = 0; i <= m; i++) { const [px, pz] = at(i); k.cyl('#7b5e45', 0.085, 0.095, 1.05, px, Math.min(Y, height(px, pz)) - 0.2, pz, 8); if (i < m) { const [qx, qz] = at(i + 1); for (const hh of [0.4, 0.78]) k.rod('#8b6b4f', 0.05, [px, Y + hh, pz], [qx, Y + hh, qz], 6); } }
   }
   k.at(x + 1.75, top, z + 1.15, -0.2, () => { k.box('#6f4a34', 0.8, 0.5, 0.45, 0, 0.12, 0); for (const s of [-1, 1]) k.box(BEAM, 0.08, 0.14, 0.45, s * 0.34); for (let i = 0; i < 6; i++) k.box(BEAM, 0.045, 0.04, 0.45, -0.32 + i * 0.13, 0.62, 0); k.sign(textSign({ text: '奉納', bg: '#6f4a34', fg: '#f3d58c', w: 192, h: 80 }), 0.5, 0.2, 0, 0.38, 0.232); }); k.block(0.9, 0.7, x + 1.75, z + 1.15, 0.8);
-  k.at(x - 4.9, Y, z + 3, 0.45, () => woodSign(k, '富士山遥拝所', 1.7, 0.5, 1.05, { sub: 'ふじさんようはいしょ' })); k.block(1.7, 0.6, x - 4.9, z + 3, 1.4);
+  k.at(x - 4.9, Y, z + 3, 0.45, () => woodSign(k, '富士山遥拝所', 1.7, 0.5, 1.05, { sub: 'ふじさんようはいしょ' })); k.block(1.7, 0.6, x - 4.9, z + 3, 1.75);
   // Góc nghỉ: ghế khúc gỗ, giá treo thẻ ema và chuông gió
   k.at(x + 6.3, Y, z + 8.2, -1.25, () => { P.emaRack(k); for (let i = 0; i < 4; i++) { const u = -0.75 + i * 0.5; k.rod('#8d8f92', 0.006, [u, 1.78, 0.32], [u, 1.62, 0.32], 3); k.put(new THREE.SphereGeometry(0.075, 10, 6, 0, 6.3, 0, 1.75), ['#bfe3ea', '#f3c9d4', '#cfe6c4', '#c9d4f0'][i], u, 1.56, 0.32); k.rod('#e8e2d2', 0.004, [u, 1.52, 0.32], [u, 1.36, 0.32], 3); k.box(['#e2574c', '#3c86c4', '#f2b632', '#5f9a6a'][i], 0.055, 0.17, 0.008, u, 1.2, 0.32); } }); k.block(1.4, 2.2, x + 6.3, z + 8.2, 1.6);
   for (const [a, b, ry, L] of [[-3.7, 10.2, 0.16, 2], [3, 10.8, -0.12, 1.7]] as const) k.at(x + a, Y, z + b, ry, () => { k.put(new THREE.CylinderGeometry(0.21, 0.23, L, 10), '#8a6a4c', 0, 0.4, 0, 0, 0, Math.PI / 2); for (const s of [-1, 1]) { k.put(new THREE.CylinderGeometry(0.19, 0.21, 0.02, 10), '#d3b48a', s * (L / 2 + 0.005), 0.4, 0, 0, 0, Math.PI / 2); k.put(new THREE.CylinderGeometry(0.13, 0.15, 0.5, 8), '#75583f', s * (L / 2 - 0.35), 0.13, 0, Math.PI / 2); } k.block(L, 0.5, 0, 0, 0.8); });

@@ -1873,8 +1873,8 @@ export class Smoke {
     g.setAttribute('aFrom', new THREE.InstancedBufferAttribute(from, 3)); g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 2)); g.instanceCount = n;
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { ...sky, uTime: shared.time, uGlow: shared.glow, uColor: { value: new THREE.Color(color) }, uShape: { value: new THREE.Vector4(height, width, wind[0], wind[1]) }, uAlpha: { value: alpha } },
-      vertexShader: /* glsl */ `attribute vec3 aFrom; attribute vec2 aSeed; uniform float uTime; uniform vec4 uShape; varying vec2 vUv; varying float vLife,vSeed;
+      uniforms: { ...sky, uTime: shared.time, uGlow: shared.glow, uHero: shared.hero, uColor: { value: new THREE.Color(color) }, uShape: { value: new THREE.Vector4(height, width, wind[0], wind[1]) }, uAlpha: { value: alpha } },
+      vertexShader: /* glsl */ `attribute vec3 aFrom; attribute vec2 aSeed; uniform float uTime; uniform vec4 uShape; varying vec2 vUv; varying vec3 vAt; varying float vLife,vSeed;
         void main(){
           float life=fract(uTime*${(0.5 / 3.6).toFixed(4)}+aSeed.x), r=aSeed.y*6.2832; vLife=life; vSeed=aSeed.y;
           float up=life*uShape.x, t=life*7.;
@@ -1882,14 +1882,18 @@ export class Smoke {
           c.x+=uShape.z*t*life*.9+sin(uTime*.7+life*5.+r)*.22*life; c.z+=uShape.w*t*life*.9+cos(uTime*.55+life*4.+r)*.2*life;
           float s=mix(.26,uShape.y,pow(life,.8)), a=r+uTime*.22*(aSeed.y-.5)*4.;
           vec2 q=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xy*s; vUv=uv*2.-1.;
-          vec4 v=viewMatrix*vec4(c,1.); v.xy+=q*vec2(1.,1.18); gl_Position=projectionMatrix*v;
+          vec4 v=viewMatrix*vec4(c,1.); v.xy+=q*vec2(1.,1.18); vAt=v.xyz; gl_Position=projectionMatrix*v;
         }`,
-      fragmentShader: /* glsl */ `varying vec2 vUv; varying float vLife,vSeed; uniform float uTime,uGlow,uAlpha,uNight; uniform vec3 uColor,uMid,uLow,uSun;
+      fragmentShader: /* glsl */ `varying vec2 vUv; varying vec3 vAt; varying float vLife,vSeed; uniform vec4 uHero; uniform float uTime,uGlow,uAlpha,uNight; uniform vec3 uColor,uMid,uLow,uSun;
         float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
         void main(){
           float d=length(vUv), w=n(vUv*2.1+vSeed*31.+vLife*1.5)*.62+n(vUv*4.7+vSeed*17.)*.38;
-          float a=smoothstep(1.,.12,d+(.55-w)*.75)*smoothstep(0.,.1,vLife)*pow(1.-vLife,1.35)*uAlpha;
+          float a=smoothstep(1.,.12,d+(.55-w)*.75)*smoothstep(0.,.1,vLife)*pow(1.-vLife,1.35)*uAlpha*smoothstep(1.5,4.,length(vAt)); // sát ống kính thì tan
+          if(uHero.w>.5){ // và không phủ lên người chơi
+            vec3 hero=(viewMatrix*vec4(uHero.x,uHero.y-.4,uHero.z,1.)).xyz; float far=max(length(hero),.01), t=dot(vAt,hero)/far;
+            a*=1.-.9*(1.-smoothstep(.45,1.5,length(vAt-hero*(t/far))))*(1.-smoothstep(far-.4,far+.2,t));
+          }
           if(a<.004) discard;
           vec3 c=uColor*mix(mix(vec3(1.),uSun,.35),uMid*.9+.07,uNight*.6); c=mix(c,uLow,.18); c*=.86+.2*w+.12*vUv.y;
           c+=vec3(1.,.45,.18)*uGlow*.5*smoothstep(.22,0.,vLife);

@@ -61,7 +61,7 @@ export function buildPark(k: C.StreetKit, L: Lamps, papers: Paper[], lite: boole
     const n = Math.max(1, Math.round((x1 - x0) / 2));
     for (let i = 0; i <= n; i++) k.box(c, 0.07, h, 0.07, x0 + ((x1 - x0) * i) / n, y, z);
     k.box('#7a5a44', x1 - x0, 0.07, 0.12, (x0 + x1) / 2, y + h, z); for (const f of [0.28, 0.56, 0.82]) k.box(c, x1 - x0, 0.035, 0.035, (x0 + x1) / 2, y + h * f - 0.02, z);
-    if (block) k.block(x1 - x0, 0.14, (x0 + x1) / 2, z, y + h);
+    if (block) k.block(x1 - x0, 0.14, (x0 + x1) / 2, z, y + h - 0.25); // lan can thưa: camera nhìn qua được phần trên
   };
   let from = -118; for (const [a, b] of holes) { rail(from, a, 0.2, top + 0.12, 0.95, STEEL); from = b; } rail(from, 95.4, 0.2, top + 0.12, 0.95, STEEL);
   const gate = PIER_STEPS.half + 0.1; // chỗ hở duy nhất là ba bậc xuống bến
@@ -73,8 +73,9 @@ export function buildPark(k: C.StreetKit, L: Lamps, papers: Paper[], lite: boole
     const zR = top - STAIR_W - 0.05, xe = t - dir * LANDING;
     k.rod(STEEL, 0.035, [xe, 0.95, zR], [t, 0.95, zR]); k.rod(STEEL, 0.035, [t, 0.95, zR], [t + dir * STAIR_RUN, TERRACE_Y + 0.95, zR]);
     for (const u of [-LANDING, -LANDING / 2, 0, STAIR_RUN / 2, STAIR_RUN]) { const y = u <= 0 ? 0 : (TERRACE_Y * u) / STAIR_RUN; k.box(STEEL, 0.06, 0.97, 0.06, t + dir * u, y, zR); }
-    k.block(LANDING + STAIR_RUN - 0.2, 0.2, t + (dir * (STAIR_RUN - LANDING)) / 2, zR, 0.6); k.block(0.16, STAIR_W, xe - dir * 0.02, top - STAIR_W / 2, 0.9);
+    k.block(LANDING, 0.2, t - (dir * LANDING) / 2, zR, 0.6); k.block(0.16, STAIR_W, xe - dir * 0.02, top - STAIR_W / 2, 0.9);
     k.rod(STEEL, 0.035, [xe, 0.95, zR], [xe, 0.95, top]);
+    for (let i = 0; i < 4; i++) k.block(STAIR_RUN / 4, 0.2, t + dir * (STAIR_RUN / 4) * (i + 0.5), zR, 0.95 + (TERRACE_Y * (i + 0.5)) / 4); // thấp dần theo tay vịn
   }
   // Đèn lồng hội hoa: cột gỗ sát hàng cây, dây đèn treo cao ngang bụng tán hoa
   const wood = '#5f4336', STEP = 8.2;
@@ -90,7 +91,7 @@ export function buildPark(k: C.StreetKit, L: Lamps, papers: Paper[], lite: boole
   for (const [x, z, a] of [[-84, 11.6, 0.1], [-58.6, 12, -0.12], [-42.6, 11.4, 0.2], [50.2, 11.7, 0.06], [62.4, 12.2, -0.18]] as const) { k.at(x, 0, z, a, () => P.picnic(k)); k.block(3.6, 2.8, x, z, 0.4); }
   // Hàng rào thấp ngăn bãi cỏ với phố, chừa lối ở hai ngõ
   for (const [a, b] of [[-112, -31], [-9, 11], [29, 74]] as const) { for (let x = a; x <= b; x += 1.6) k.cyl('#7a5a44', 0.05, 0.055, 0.62, x, 0, 14.6, 6); for (const y of [0.3, 0.55]) k.rod('#8a6a50', 0.03, [a, y, 14.6], [b, y, 14.6], 5); k.block(b - a, 0.14, (a + b) / 2, 14.6, 0.6); }
-  signpost(k, 95.6, 12.8, -0.25, ['吾妻橋 ↑', 'スカイツリー ↑']); signpost(k, -13.1, 15.4, 0.15, ['隅田公園 ↑', '屋形船 →']); signpost(k, 24.6, 15.2, -0.2, ['屋形船 →', '← 浅草寺']);
+  signpost(k, 100.5, 12.8, -0.35, ['吾妻橋 ↑', 'スカイツリー ↑']); signpost(k, -13.1, 15.4, 0.15, ['隅田公園 ↑', '屋形船 →']); signpost(k, 24.6, 15.2, -0.2, ['屋形船 →', '← 浅草寺']);
   // Hai đầu công viên khép lại bằng bồn hoa và rào thấp
   for (const [x, zs] of [[-113.4, [-2.6, 0.4, 3.4, 6.4, 9.4, 12.6, 16, 19.4]]] as const) for (const z of zs) k.at(x, 0, z, Math.PI / 2, () => C.planter(k, 2.5, 0.7, z % 2 ? '#f3a3ba' : '#e86a8a'));
   // Hàng quán nhỏ ở khoảng trống trước ngõ chùa, biển công viên
