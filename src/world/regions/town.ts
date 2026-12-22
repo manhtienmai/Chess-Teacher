@@ -5,6 +5,7 @@ import { Water } from '../../render/water';
 import * as B from '../buildings';
 import { Fireworks } from '../fireworks';
 import { Kit } from '../kit';
+import { MountFuji } from '../landmarks/fuji';
 import { Flora, inRect, pathMesh, terrain, type TreeSpot } from '../nature';
 import * as P from '../props';
 import { Region, type Cue, type NpcPlace } from '../region';
@@ -33,9 +34,12 @@ export default class Town extends Region {
   readonly fireworks: Fireworks;
   private bell = new THREE.Group();
   private bellSwing = 0;
+  private fuji: MountFuji;
 
   constructor(lite: boolean) {
-    super(lite);
+    super(lite, { fuji: null, ridges: [], fog: [70, 420] });
+    this.fuji = new MountFuji(this.sky, { distance: 1500, foot: 'plain', turn: -0.1, scale: 1.7, lite: true, z: 50, y: -4 });
+    this.scene.add(this.fuji.group);
     this.spawn = { ...SPAWN, yaw: 0 };
     this.limits = { x0: -61, x1: 63, z0: -73, z1: 65.1 };
     this.scene.add(this.land(), pathMesh(PATHS, height));
@@ -46,7 +50,7 @@ export default class Town extends Region {
     this.scene.add(this.train.group);
     this.fireworks = new Fireworks(this.scene);
     this.stop(0, 63.6, 3.4);
-    this.view({ id: 'v-street', ja: '{桜通|さくらどお}りと {富士山|ふじさん}', romaji: 'Sakura-dōri to Fujisan', vi: 'Phố hoa anh đào và núi Phú Sĩ', x: -1.9, z: 50.2, from: [0.4, 1.5, 51], to: [0.4, 2.1, 44], at: [4, 9.5, -40], fov: 42, best: 0, shadow: 60 });
+    this.view({ id: 'v-street', ja: '{桜通|さくらどお}りと {富士山|ふじさん}', romaji: 'Sakura-dōri to Fujisan', vi: 'Phố hoa anh đào và núi Phú Sĩ', x: -1.9, z: 50.2, from: [-0.5, 1.6, 45], to: [-0.3, 2.3, 37], at: [7, 13.5, -60], fov: 44, best: 0, shadow: 60 });
     this.view({ id: 'v-bridge', ja: '{赤|あか}い {橋|はし}', romaji: 'Akai hashi', vi: 'Cầu đỏ trên ao cá chép', x: 24.5, z: 13.4, from: [23, 1.7, 15.5], to: [27, 1.5, 15], at: [36, 1.6, -8], fov: 46, best: 2, shadow: 46 });
   }
 
@@ -312,6 +316,7 @@ export default class Town extends Region {
       k.g.rotation.y = Math.atan2(nx - x, nz - z) + Math.sin(t * 5 + k.phase) * 0.12;
       k.tail.rotation.y = Math.sin(t * 7 + k.phase) * 0.5;
     }
+    this.fuji.update(dt, t);
     this.train.update(dt);
     this.cat.rotation.y = 0.3 + Math.sin(t * 0.5) * 0.35;
     this.cat.scale.y = 1 + Math.sin(t * 2.2) * 0.012;
