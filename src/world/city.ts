@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, noise2, rng, smooth } from '../core/math';
 import { DETAIL_LAYER } from '../render/quality';
-import { FONT, Kit, shared, type Color } from './kit';
+import { FONT, Kit, face, shared, write, type Color } from './kit';
 import type { Sky, SkyOptions } from './sky';
 
 /*
@@ -161,7 +161,7 @@ export const CITY_GLSL = /* glsl */ `
 `;
 
 /** Kiểu mặt tiền trong shader. */
-const S = { office: 0, mansion: 1, zakkyo: 2, house: 3, glass: 4, prop: 5, board: 6, tower: 7, leaf: 8, deck: 9, lamp: 10, plain: 11 } as const;
+export const S = { office: 0, mansion: 1, zakkyo: 2, house: 3, glass: 4, prop: 5, board: 6, tower: 7, leaf: 8, deck: 9, lamp: 10, plain: 11 } as const;
 type Style = (typeof S)[keyof typeof S];
 
 const VARYINGS = 'varying vec3 vW,vN; varying vec2 vUv; flat varying vec3 vCol; flat varying vec2 vNb; flat varying vec4 vDim; flat varying float vTall;';
@@ -459,6 +459,34 @@ export class FarKit {
       this.quad([V(-a, h, b), V(a, h, b), V(a, h, -b), V(-a, h, -b)], [[-a, b], [a, b], [a, -b], [-a, -b]], c, [w, d, seed, style], [0, 2]);
     });
   }
+  /**
+   * Khối dựng từ móng nhà bất kỳ (đa giác, toạ độ cảnh). `foot`: chân tường, `base`: mặt đất trước cửa (gốc để tính tầng), `top`: mép mái.
+   * `side(i)`: cạnh thứ i (từ đỉnh i tới i + 1) là mặt tiền (0) hay mặt hông (1), và nhà đối diện cao bao nhiêu (để đổ bóng). `rot`, `w`, `d`: khung chữ nhật bao quanh, để vẽ mái.
+   */
+  extrude(color: Color, pts: readonly XZ[], y: { foot: number; base: number; top: number }, style: number, seed: number, side: (i: number) => [number, number], roof: { x: number; z: number; rot: number; w: number; d: number } | null, roofColor: Color = color) {
+    const c = new THREE.Color(color), n = pts.length, turn = pts.reduce((s, p, i) => { const q = pts[(i + 1) % n]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) > 0, H = y.top - y.base, V = (p: XZ, h: number) => new THREE.Vector3(p[0], h, p[1]);
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], q = pts[(i + 1) % n], W = Math.hypot(q[0] - p[0], q[1] - p[1]); if (W < 0.05) continue;
+      const [a, b] = turn ? [q, p] : [p, q], [face, across] = side(i);
+      this.quad([V(a, y.foot), V(b, y.foot), V(b, y.top), V(a, y.top)], [[-W / 2, y.foot - y.base], [W / 2, y.foot - y.base], [W / 2, H], [-W / 2, H]], c, [W, H, seed, style], [across, face]);
+    }
+    if (!roof) return;
+    const k = Math.cos(roof.rot), m = Math.sin(roof.rot), rc = new THREE.Color(roofColor), uv = (p: XZ): XZ => [(p[0] - roof.x) * k - (p[1] - roof.z) * m, (p[0] - roof.x) * m + (p[1] - roof.z) * k];
+    for (const f of THREE.ShapeUtils.triangulateShape(pts.map((p) => new THREE.Vector2(p[0], p[1])), [])) {
+      let [a, b, d] = f.map((i) => pts[i]); if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) > 0) [b, d] = [d, b];
+      this.quad([V(a, y.top), V(b, y.top), V(d, y.top)], [uv(a), uv(b), uv(d)], rc, [roof.w, roof.d, seed, style], [0, 2 + ((roof.rot + Math.PI * 2) % (Math.PI * 2)) * 0.05]);
+    }
+  }
+  /** Mái dốc bốn phía (hoặc hai đầu hồi khi `hip` = 0) trên khung chữ nhật. */
+  hipped(color: Color, x: number, z: number, w: number, d: number, rot: number, eave: number, ridge: number, hip = 1, over = 0.45, seed = 0.5) {
+    if (d > w) { [w, d] = [d, w]; rot += Math.PI / 2; }
+    this.at(x, 0, z, rot, () => {
+      const c = new THREE.Color(color), a = w / 2 + over, b = d / 2 + over, r = Math.max(0.2, a - b * hip), V = (i: number, j: number, k: number) => new THREE.Vector3(i, j, k), dim: [number, number, number, number] = [w, d, seed, S.house], u = (p: THREE.Vector3): XZ => [p.x, p.z], g = (p: THREE.Vector3): XZ => [p.z, p.y];
+      const face = (p: THREE.Vector3[], end = false) => this.quad(p, p.map(end ? g : u), c, dim, [0, 3]);
+      face([V(-a, eave, b), V(a, eave, b), V(r, ridge, 0), V(-r, ridge, 0)]); face([V(a, eave, -b), V(-a, eave, -b), V(-r, ridge, 0), V(r, ridge, 0)]);
+      face([V(a, eave, b), V(a, eave, -b), V(r, ridge, 0)], true); face([V(-a, eave, -b), V(-a, eave, b), V(-r, ridge, 0)], true);
+    });
+  }
   /** Thanh nối hai điểm (dây văng, giàn thép); `glow` để tự sáng về đêm. */
   rod(color: Color, r: number, a: [number, number, number], b: [number, number, number], glow = false, r2 = r, seg = 4) {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), t = B.clone().sub(A).normalize(), u = new THREE.Vector3(0, 1, 0);
@@ -513,6 +541,14 @@ export function farModel(sky: Sky, build: (f: FarKit) => void, reach = 3600): TH
   m.onBeforeRender = u.sync;
   g.add(m);
   if (f.lights.length) g.add(noCull(new THREE.Points(f.points(), pointMaterial(reach))));
+  return g;
+}
+
+/** Nhiều mảnh nhà dùng chung một vật liệu mặt tiền; mảnh nào ngoài khung nhìn thì khỏi vẽ. */
+export function facades(sky: Sky, kits: readonly FarKit[], reach = 3600): THREE.Group {
+  const u = cityUniforms(sky, reach), mat = new THREE.ShaderMaterial({ uniforms: u.uniforms, vertexShader: FAR_VERT, fragmentShader: FACADE }), g = new THREE.Group();
+  for (const f of kits) if (f.pos.length) { const m = new THREE.Mesh(f.geometry(), mat); m.onBeforeRender = u.sync; m.geometry.computeBoundingSphere(); g.add(m); }
+  const lights = kits.flatMap((f) => f.lights); if (lights.length) { const all = new FarKit(); all.lights.push(...lights); g.add(noCull(new THREE.Points(all.points(), pointMaterial(reach)))); }
   return g;
 }
 
@@ -585,7 +621,26 @@ function groundGeometry(cx: number, cz: number) {
 }
 
 const shapesOf = (zones: Zone[], kind: Zone['kind']) => zones.filter((z) => z.kind === kind).map((z) => z.shape);
-const union = (l: Shape[], x: number, z: number) => { let d = 900; for (const s of l) d = Math.min(d, shapeDist(s, x, z)); return d; };
+/** Hộp bao của một hình; mỗi danh sách chỉ tính một lần nên không được thêm hình vào sau khi đã đo. Khoảng cách tới hộp không bao giờ lớn hơn khoảng cách tới hình, nên hình nào có hộp xa hơn `d` thì bỏ qua được mà kết quả không đổi. */
+function frameOf(s: Shape): number[] {
+  if ('r' in s) return [s.x - s.r, s.z - s.r, s.x + s.r, s.z + s.r];
+  if ('x0' in s) return [s.x0, s.z0, s.x1, s.z1];
+  const p = 'pts' in s ? s.pts : s.poly, e = 'pts' in s ? s.w / 2 : 0, f = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, z] of p) { f[0] = Math.min(f[0], x - e); f[1] = Math.min(f[1], z - e); f[2] = Math.max(f[2], x + e); f[3] = Math.max(f[3], z + e); }
+  return f;
+}
+const rows = new WeakMap<Shape[], Float64Array>();
+/** min(d, khoảng cách có dấu tới hình gần nhất trong `l`). */
+function nearestOf(l: Shape[], x: number, z: number, d: number): number {
+  let F = rows.get(l); if (!F) { F = new Float64Array(l.flatMap(frameOf)); rows.set(l, F); }
+  for (let i = 0, k = 0; i < l.length; i++, k += 4) {
+    const a = F[k] - x, b = x - F[k + 2], c = F[k + 1] - z, e = z - F[k + 3], dx = a > b ? (a > 0 ? a : 0) : b > 0 ? b : 0, dz = c > e ? (c > 0 ? c : 0) : e > 0 ? e : 0;
+    if ((dx || dz) && (d <= 0 || dx * dx + dz * dz > d * d + 1e-3)) continue;
+    d = Math.min(d, shapeDist(l[i], x, z));
+  }
+  return d;
+}
+const union = (l: Shape[], x: number, z: number) => nearestOf(l, x, z, 900);
 /** Khoảng cách tới mép nước, đã trừ các đảo. */
 const wet = (water: Shape[], isles: Shape[], x: number, z: number) => Math.max(union(water, x, z), isles.length ? -union(isles, x, z) : -900);
 /** Bản đồ khoảng cách tới các vùng đặc biệt: x nước, y công viên, z chừa trống, w quảng trường. */
@@ -656,7 +711,7 @@ export function cityCarpet(sky: Sky, o: CityOptions = {}): City {
   const all: Zone[] = [...zones, ...landmarks.map((l): Zone => ({ kind: 'plaza', shape: { x: l.x, z: l.z, r: l.r } }))], thin = lite ? 0.55 : 1;
   const solid = all.filter((z) => z.kind !== 'water' && z.kind !== 'land').map((z) => z.shape), water = shapesOf(all, 'water'), isles = shapesOf(all, 'land'), roads = express.map((pts): Shape => ({ pts, w: 24 }));
   /** Khoảng cách tới chỗ không được xây (toạ độ so với tâm). */
-  const open = (x: number, z: number) => { let d = water.length ? wet(water, isles, x + cx, z + cz) - 3 : 1e9; for (const s of solid) d = Math.min(d, shapeDist(s, x + cx, z + cz)); for (const s of roads) d = Math.min(d, shapeDist(s, x + cx, z + cz)); return d; };
+  const open = (x: number, z: number) => { let d = water.length ? wet(water, isles, x + cx, z + cz) - 3 : 1e9; return nearestOf(roads, x + cx, z + cz, nearestOf(solid, x + cx, z + cz, d)); };
   const boost = (x: number, z: number) => clusters.reduce((s, c) => Math.max(s, Math.exp(-(((x + cx - c.x) ** 2 + (z + cz - c.z) ** 2) / (c.r * c.r * 1.3)))), 0);
   const hit: Hit & { cx: number; cz: number } = { i: 0, q: 0, hw: 0, ox: 0, oz: 0, cx: 0, cz: 0 };
   const beacon = (m: Mass, base = y) => {
@@ -996,7 +1051,7 @@ interface Slot { page: Page; x: number; y: number; w: number; h: number }
 /** Vẽ một nhãn vào ô (0, 0, w, h). */
 function drawLabel(c: CanvasRenderingContext2D, o: Label, w: number, h: number) {
   if (o.draw) { o.draw(c, w, h); return; }
-  const { text = '', bg = '#f7f3ea', fg = '#1c2233', vertical = false, font = 'display', border, split = 0, size = 0.72, sub } = o, W = font === 'body' ? '800 ' : '';
+  const { text = '', bg = '#f7f3ea', fg = '#1c2233', vertical = false, font = 'display', border, split = 0, size = 0.72, sub } = o, F = face(font, font === 'body' ? '800' : ''), small = face('body', '800');
   if (bg) { c.fillStyle = bg; c.fillRect(0, 0, w, h); }
   if (border) { const t = Math.min(w, h) * 0.06; c.strokeStyle = border; c.lineWidth = t; c.strokeRect(t * 0.9, t * 0.9, w - t * 1.8, h - t * 1.8); }
   c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -1005,14 +1060,13 @@ function drawLabel(c: CanvasRenderingContext2D, o: Label, w: number, h: number) 
     const cw = (w * 0.94) / lines.length;
     lines.forEach((l, k) => {
       const ch = [...l], step = (h * (sub ? 0.8 : 0.92)) / ch.length, fs = Math.min(cw * size, step * 0.96), x = w * 0.97 - cw * (k + 0.5);
-      c.font = `${W}${fs}px ${FONT[font]}`;
-      ch.forEach((q, i) => { const y = h * 0.04 + step * (i + 0.5); if ('ー〜'.includes(q)) { c.save(); c.translate(x, y); c.rotate(Math.PI / 2); c.scale(1, -1); c.fillText(q, 0, 0); c.restore(); } else c.fillText(q, x, y); });
+      ch.forEach((q, i) => write(c, F, fs, q, x, h * 0.04 + step * (i + 0.5), { turn: 'ー〜'.includes(q) }));
     });
-    if (sub) { c.font = `800 ${Math.min(w * 0.3, h * 0.05)}px ${FONT.body}`; c.fillText(sub, w / 2, h * 0.92); }
+    if (sub) write(c, small, Math.min(w * 0.3, h * 0.05), sub, w / 2, h * 0.92);
   } else {
     const lh = (h * (sub ? 0.7 : 1)) / lines.length;
-    lines.forEach((l, k) => { let fs = lh * size; c.font = `${W}${fs}px ${FONT[font]}`; const m = c.measureText(l).width; if (m > w * 0.9) { fs *= (w * 0.9) / m; c.font = `${W}${fs}px ${FONT[font]}`; } c.fillText(l, w / 2, lh * (k + 0.53)); });
-    if (sub) { c.font = `800 ${h * 0.2}px ${FONT.body}`; c.fillText(sub, w / 2, h * 0.82); }
+    lines.forEach((l, k) => write(c, F, lh * size, l, w / 2, lh * (k + 0.53), { max: w * 0.9 }));
+    if (sub) write(c, small, h * 0.2, sub, w / 2, h * 0.82);
   }
   for (let i = 1; i < split; i++) c.clearRect((w / split) * i - Math.max(1.5, w * 0.004), h * 0.16, Math.max(3, w * 0.008), h);
 }

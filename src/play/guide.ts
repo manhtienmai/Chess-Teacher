@@ -1,6 +1,8 @@
 import type { Region, Spot } from '../world/region';
 
 const CELL = 1.2;
+/** Xa hơn chừng này mét thì đi theo bản đồ lối đi của vùng, nếu có. */
+const FAR = 45;
 interface Side { open: Heap; seen: Map<number, Node>; to: { x: number; z: number }; reach: number; back: boolean }
 interface Node { x: number; z: number; g: number; f: number; from: Node | null; done: boolean }
 
@@ -39,6 +41,10 @@ export class Guide {
   private at = 0;
   private busy = false;
   private aim: { x: number; z: number } | null = null;
+  /** Phần còn lại của lối đi trên bản đồ, nối vào sau quãng đầu do bộ dò tìm ra. */
+  private tail: { x: number; z: number }[] | null = null;
+  /** Đang bám lối trên bản đồ: tới gần đích thì dò lại cho sát. */
+  private mapped = false;
   constructor(private region: Region) {}
 
   private key(x: number, z: number) { return Math.round((x / CELL) * 4) * 65536 + Math.round((z / CELL) * 4); }
@@ -90,7 +96,15 @@ export class Guide {
     return [length, length * 6, Infinity][w];
   }
   private start(p: { x: number; z: number }) {
-    const goal = this.goal!, reach = Math.max(goal.r * 0.9, 1.3), side = (from: { x: number; z: number }[], to: { x: number; z: number }, r: number, back: boolean): Side => {
+    const end = this.goal!, map = this.level === 0 && Math.hypot(end.x - p.x, end.z - p.z) > FAR ? this.region.wayTo(p, end) : null;
+    this.tail = null; this.mapped = false;
+    let goal: { x: number; z: number; r: number } = end;
+    if (map && map.length > 6) {
+      // Chia nhỏ lối trên bản đồ, tạm theo ngay; đồng thời dò quãng đầu từ chỗ đang đứng tới một điểm phía trước trên lối đó
+      const line: { x: number; z: number }[] = []; for (let i = 1; i < map.length; i++) { const [a, b] = [map[i - 1], map[i]], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / CELL)); for (let k = 0; k < n; k++) line.push({ x: a[0] + ((b[0] - a[0]) * k) / n, z: a[1] + ((b[1] - a[1]) * k) / n }); }
+      const join = Math.min(line.length - 1, 14); this.tail = line.slice(join); goal = { ...line[join], r: 1.4 }; this.mapped = true; this.follow(line);
+    }
+    const reach = Math.max(goal.r * 0.9, 1.3), side = (from: { x: number; z: number }[], to: { x: number; z: number }, r: number, back: boolean): Side => {
       const s: Side = { open: new Heap(), seen: new Map(), to, reach: r, back };
       for (const q of from) { const n: Node = { x: q.x, z: q.z, g: 0, f: Math.hypot(q.x - to.x, q.z - to.z), from: null, done: false }; s.open.push(n); s.seen.set(this.key(q.x, q.z), n); }
       return s;
@@ -126,15 +140,19 @@ export class Guide {
         if (end) { this.finish(end, s.back); return; }
         if (end === undefined) { this.sides = s.back ? this.sides.filter((q) => q !== s) : []; break; } // người chơi hết đường đi thì thôi hẳn
       }
-    if (!this.sides.length) { this.busy = false; this.path = []; } // không có lối: dùng đường chim bay
+    if (!this.sides.length) { this.busy = false; if (this.tail) this.tail = null; else this.path = []; } // không có lối: theo lối trên bản đồ, hoặc đường chim bay
   }
   private finish(end: Node, back: boolean) {
     const list: Node[] = [];
     for (let n: Node | null = end; n; n = n.from) list.push(n);
     if (!back) list.reverse();
+    this.follow([...list, ...(this.tail ?? [])]); this.tail = null; this.busy = false; this.sides = [];
+  }
+  private follow(list: { x: number; z: number }[]) {
     this.path = list.map((n) => ({ x: n.x, z: n.z, left: 0 }));
+    const end = this.path[this.path.length - 1]; if (this.mapped) end.left = Math.hypot(end.x - this.goal!.x, end.z - this.goal!.z);
     for (let i = this.path.length - 2; i >= 0; i--) { const a = this.path[i], b = this.path[i + 1]; a.left = b.left + Math.hypot(a.x - b.x, a.z - b.z); }
-    this.at = -1; this.aim = null; this.busy = false; this.sides = [];
+    this.at = -1; this.aim = null;
   }
 
   /** Điểm cần hướng tới ngay lúc này và quãng đường còn lại. `null`: đang dò đường. */
@@ -149,7 +167,7 @@ export class Guide {
     let best = Math.max(0, this.at), bd = Infinity;
     const [i0, i1] = this.at < 0 ? [0, this.path.length] : [Math.max(0, this.at - 6), Math.min(this.path.length, this.at + 24)];
     for (let i = i0; i < i1; i++) { const d = Math.hypot(this.path[i].x - p.x, this.path[i].z - p.z); if (d < bd) { bd = d; best = i; } }
-    if (bd > 7 && !this.busy) this.start(p); // đi lạc khỏi lối cũ: tìm lại, trong lúc đó vẫn theo lối cũ
+    if ((bd > 7 || this.mapped && straight.left < FAR * 0.8) && !this.busy) this.start(p); // đi lạc khỏi lối cũ: tìm lại, trong lúc đó vẫn theo lối cũ
     // Nhìn tới điểm xa nhất trên lối mà từ đây đi thẳng được, để không bị mắc góc tường
     if (best !== this.at || !this.aim || Math.hypot(this.aim.x - p.x, this.aim.z - p.z) < 0.4) {
       const end = Math.min(this.path.length - 1, best + 9);

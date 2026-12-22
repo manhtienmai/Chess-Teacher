@@ -33,7 +33,7 @@ let tex: THREE.Texture | null = null;
 /** Chùm hoa trắng dùng chung; màu hồng đến từ màu đỉnh và màu từng cây. */
 export function blossomTexture() {
   if (tex) return tex;
-  tex = canvasTexture(512, 512, (c) => paintBlossoms(c, 512));
+  tex = canvasTexture(512, 512, (c) => paintBlossoms(c, 512), '', true);
   tex.userData.shared = true;
   return tex;
 }

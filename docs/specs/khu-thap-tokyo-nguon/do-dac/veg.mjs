@@ -1,0 +1,6 @@
+import { pathToFileURL } from 'node:url'; import fs from 'node:fs';
+process.chdir('D:/Dev/FlutterTemp/claude/s/772524887636/scratchpad/bake');
+const { tile } = await import(pathToFileURL(process.cwd() + '/plateau.mjs').href); const D = '../geo/t_v3/'; let n = 0;
+const a = 34 * Math.PI / 180, r = 304 * Math.PI / 180, sc = (e, s) => { const q = -s; return [e * Math.sin(a) + q * Math.cos(a), -(e * Math.sin(r) + q * Math.cos(r))]; };
+for (const f of fs.readdirSync(D)) { try { const t = tile(D + f); const parts = t.out ?? t; const box = [1e9, -1e9, 1e9, -1e9]; const ids = new Map(); for (const p of parts.parts ?? parts) { for (let i = 0; i < p.B.length; i++) { const [x, z] = sc(p.Q[i * 3], p.Q[i * 3 + 2]); box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x); box[2] = Math.min(box[2], z); box[3] = Math.max(box[3], z); const k = p.B[i]; const m = ids.get(k) ?? [0, 0, 0]; m[0] += x; m[1] += z; m[2]++; ids.set(k, m); } } const c = [...ids.values()].map((m) => [m[0] / m[2], m[1] / m[2]]); n += c.filter(([x, z]) => x > -260 && x < 340 && z > -115 && z < 660).length; console.log(f, ids.size, box.map((v) => v.toFixed(0)).join(' ')); } catch (e) { console.log(f, String(e).slice(0, 120)); } }
+console.log('cây trong khu chơi', n);

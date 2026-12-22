@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Look } from '../characters/avatar';
 import { clamp } from '../core/math';
 import { DETAIL_LAYER } from '../render/quality';
+import { Field, after } from './field';
 import { shared, type Collider, type Kit } from './kit';
 import { Petals } from './nature';
 import { Sky, type SkyOptions } from './sky';
@@ -66,6 +67,19 @@ export interface Ambience { wind?: number; water?: number; city?: number; birds?
 export type Cue = 'bell' | 'bonsho' | 'meow' | 'train' | 'chime' | 'splash' | 'horn' | 'uguisu';
 
 const BODY = 0.38; // bán kính thân nhân vật
+/** Điểm (x, z) có nằm trong khối chặn, nới thêm `pad`, hay không. */
+export const covers = (c: Collider, x: number, z: number, pad = 0) => {
+  if (!c.a) return x >= c.x0 - pad && x <= c.x1 + pad && z >= c.z0 - pad && z <= c.z1 + pad;
+  const cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2, s = Math.sin(c.a), o = Math.cos(c.a);
+  return Math.abs((x - cx) * o - (z - cz) * s) <= c.x1 - cx + pad && Math.abs((x - cx) * s + (z - cz) * o) <= c.z1 - cz + pad;
+};
+/** Vùng bao song song trục của một khối chặn, nới thêm bán kính thân người. */
+const reach = (c: Collider): [number, number, number, number] => {
+  const x = (c.x0 + c.x1) / 2, z = (c.z0 + c.z1) / 2, w = (c.x1 - c.x0) / 2 + BODY, d = (c.z1 - c.z0) / 2 + BODY;
+  if (!c.a) return [x, z, w + 0.01, d + 0.01];
+  const s = Math.abs(Math.sin(c.a)), o = Math.abs(Math.cos(c.a));
+  return [x, z, w * o + d * s + 0.01, w * s + d * o + 0.01];
+};
 
 /**
  * Một vùng đất có thể dạo chơi. Lớp con dựng cảnh trong constructor,
@@ -100,6 +114,9 @@ export abstract class Region {
   private slim: { x: number; z: number; r: number; level?: number }[] = [];
   private sparkles: THREE.Points | null = null;
   private pointTex: THREE.Texture | null = null;
+
+  private wallGrid = new Field();
+  private postGrid = new Field();
 
   constructor(readonly lite: boolean, sky: SkyOptions = {}) {
     this.sky = new Sky(this.scene, sky);
@@ -234,20 +251,46 @@ export abstract class Region {
     for (let pass = 0; pass < 2; pass++) {
       this.confine(from, to);
       let { x, z } = to;
-      for (const c of this.colliders) {
-        if ((c.level ?? 0) !== L || x < c.x0 - BODY || x > c.x1 + BODY || z < c.z0 - BODY || z > c.z1 + BODY) continue;
-        const d = [x - (c.x0 - BODY), c.x1 + BODY - x, z - (c.z0 - BODY), c.z1 + BODY - z], m = Math.min(...d);
-        if (m === d[0]) x = c.x0 - BODY; else if (m === d[1]) x = c.x1 + BODY; else if (m === d[2]) z = c.z0 - BODY; else z = c.z1 + BODY;
+      // Chỉ hỏi ô đang đứng. Bị đẩy sang ô khác thì xét tiếp danh sách ô đó, từ vật kế sau trở đi: đúng thứ tự như quét cả danh sách.
+      this.wallGrid.sync(this.colliders, reach);
+      let key = this.wallGrid.key(x, z), near = this.wallGrid.at(key);
+      const hop = (F: Field, i: number, n: number) => { const k = F.key(x, z); if (k === key) return i; key = k; near = F.at(k); return after(near, n) - 1; };
+      for (let i = 0; i < near.length; i++) {
+        const n = near[i], c = this.colliders[n];
+        if ((c.level ?? 0) !== L) continue;
+        if (c.a) {
+          const cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2, w = c.x1 - cx + BODY, d = c.z1 - cz + BODY, s = Math.sin(c.a), o = Math.cos(c.a);
+          let u = (x - cx) * o - (z - cz) * s, v = (x - cx) * s + (z - cz) * o;
+          if (Math.abs(u) > w || Math.abs(v) > d) continue;
+          if (w - Math.abs(u) < d - Math.abs(v)) u = u < 0 ? -w : w; else v = v < 0 ? -d : d;
+          x = cx + u * o + v * s; z = cz - u * s + v * o;
+          i = hop(this.wallGrid, i, n); continue;
+        }
+        if (x < c.x0 - BODY || x > c.x1 + BODY || z < c.z0 - BODY || z > c.z1 + BODY) continue;
+        const a = x - (c.x0 - BODY), b = c.x1 + BODY - x, e = z - (c.z0 - BODY), f = c.z1 + BODY - z, m = Math.min(a, b, e, f);
+        if (m === a) x = c.x0 - BODY; else if (m === b) x = c.x1 + BODY; else if (m === e) z = c.z0 - BODY; else z = c.z1 + BODY;
+        i = hop(this.wallGrid, i, n);
       }
-      for (const p of this.posts) {
+      this.postGrid.sync(this.posts, (p) => [p.x, p.z, p.r + BODY, p.r + BODY]);
+      key = this.postGrid.key(x, z); near = this.postGrid.at(key);
+      for (let i = 0; i < near.length; i++) {
+        const n = near[i], p = this.posts[n];
         if ((p.level ?? 0) !== L) continue;
         const dx = x - p.x, dz = z - p.z, l = Math.hypot(dx, dz), min = p.r + BODY * 0.8;
-        if (l < min && l > 1e-4) { x = p.x + (dx / l) * min; z = p.z + (dz / l) * min; }
+        if (l < min && l > 1e-4) { x = p.x + (dx / l) * min; z = p.z + (dz / l) * min; i = hop(this.postGrid, i, n); }
       }
       to.x = x; to.z = z;
     }
     this.confine(from, to);
   }
+
+  /** Đứng được ở (x, z) mà không chạm khối chặn hay cột nào của tầng hiện tại. */
+  protected clear(x: number, z: number, pad = 0.42): boolean {
+    this.wallGrid.sync(this.colliders, reach); this.postGrid.sync(this.posts, (p) => [p.x, p.z, p.r + BODY, p.r + BODY]);
+    return !this.wallGrid.at(this.wallGrid.key(x, z)).some((n) => (this.colliders[n].level ?? 0) === this.level && covers(this.colliders[n], x, z, pad)) && !this.postGrid.at(this.postGrid.key(x, z)).some((n) => (this.posts[n].level ?? 0) === this.level && Math.hypot(this.posts[n].x - x, this.posts[n].z - z) < this.posts[n].r + pad);
+  }
+  /** Lối đi bộ thật cho quãng xa, nếu vùng có bản đồ lối đi. Mũi tên chỉ đường sẽ bám theo; quãng gần vẫn tự dò. */
+  wayTo(_from: { x: number; z: number }, _to: { x: number; z: number }): [number, number][] | null { return null; }
 
   /** Phía trước 0,6 m có vách cao quá hông hoặc hố sâu hay không. */
   private steep(from: { x: number; z: number }, to: { x: number; z: number }) {
@@ -263,6 +306,7 @@ export abstract class Region {
    */
   cameraRoom(origin: THREE.Vector3, dir: THREE.Vector3, want: number): number {
     const steps = 24, M = 0.3; // nhỏ hơn bán kính thân người, để bức tường mình đang chạm vai không tính là vật cản
+    this.wallGrid.sync(this.colliders, reach);
     for (let i = 1; i <= steps; i++) {
       const t = (want * i) / steps, x = origin.x + dir.x * t, z = origin.z + dir.z * t;
       for (const v of this.veils) {
@@ -272,9 +316,10 @@ export abstract class Region {
         if (origin.y < v.y0 && under > -0.12) { dir.y = Math.min(dir.y, under); continue; }
         return Math.max(0.6, (want * (i - 1)) / steps);
       }
-      for (const c of this.colliders) {
+      for (const n of this.wallGrid.at(this.wallGrid.key(x, z))) {
+        const c = this.colliders[n];
         if (Math.max(c.x1 - c.x0, c.z1 - c.z0) < 0.9) continue; // cột mảnh: lách qua (sidestep) chứ không dừng
-        if (x < c.x0 - M || x > c.x1 + M || z < c.z0 - M || z > c.z1 + M || (c.level ?? 0) !== this.level || origin.y + dir.y * t > c.h + 0.3) continue;
+        if (!covers(c, x, z, M) || (c.level ?? 0) !== this.level || origin.y + dir.y * t > c.h + 0.3) continue;
         const low = c.h < origin.y + 1;
         if (low && (c.h < origin.y - 0.15 || Math.max(c.x1 - c.x0, c.z1 - c.z0) < 2.4)) continue; // ghế, quầy, đồ vật nhỏ: không che được người
         const over = (c.h + 0.9 - origin.y) / t - 0.75 / want; // đủ cao để thấy người từ thắt lưng trở lên
@@ -321,7 +366,9 @@ export abstract class Region {
     }
     return this.colliders.some((c) => {
       if ((c.level ?? 0) !== this.level || c.h < Math.min(eye.y, head.y) - 0.6) return false;
-      for (let t = 0.05; t < 1 - 0.5 / l; t += 0.08) { const x = eye.x + dx * t, z = eye.z + dz * t, y = eye.y + (head.y - eye.y) * t; if (y < c.h + 0.9 && x > c.x0 - 0.1 && x < c.x1 + 0.1 && z > c.z0 - 0.1 && z < c.z1 + 0.1) return true; }
+      const [cx, cz, rx, rz] = reach(c); // khối ở xa đường nhìn thì khỏi xét từng điểm
+      if (Math.min(eye.x, head.x) > cx + rx || Math.max(eye.x, head.x) < cx - rx || Math.min(eye.z, head.z) > cz + rz || Math.max(eye.z, head.z) < cz - rz) return false;
+      for (let t = 0.05; t < 1 - 0.5 / l; t += 0.08) { const x = eye.x + dx * t, z = eye.z + dz * t, y = eye.y + (head.y - eye.y) * t; if (y < c.h + 0.9 && covers(c, x, z, 0.1)) return true; }
       return false;
     });
   }

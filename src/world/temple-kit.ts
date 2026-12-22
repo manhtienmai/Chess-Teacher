@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, noise2, rng } from '../core/math';
 import { DETAIL_LAYER } from '../render/quality';
-import { FONT, Kit, shared, type Color } from './kit';
+import { FONT, Kit, face, shared, write, type Color } from './kit';
 
 /**
  * Bộ kiến trúc chùa Nhật: cổng, chính điện, tháp chuông, quầy hàng, đèn đá, vườn khô…
@@ -138,21 +138,11 @@ function glyphs(c: CanvasRenderingContext2D, text: string, x: number, y: number,
   const { vertical = false, fg = '#1a1614', outline, line = 0.08, font = 'display', squash = 1 } = o;
   const chars = vertical ? [...text] : [text];
   const step = h / chars.length;
-  let fs = vertical ? Math.min(w / squash, step * 0.98) : h * 0.86;
+  const F = face(font, font === 'body' ? '800' : ''), most = vertical ? Math.min(w / squash, step * 0.98) : h * 0.86;
   c.save();
-  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-  c.font = `${font === 'body' ? '800 ' : ''}${fs}px ${FONT[font]}`;
-  if (!vertical) { const m = c.measureText(text).width * squash; if (m > w) { fs *= w / m; c.font = `${font === 'body' ? '800 ' : ''}${fs}px ${FONT[font]}`; } }
-  chars.forEach((ch, i) => {
-    c.save();
-    c.translate(x + w / 2, y + step * (i + 0.53));
-    c.scale(squash, 1);
-    if (vertical && 'ー〜'.includes(ch)) { c.rotate(Math.PI / 2); c.scale(1, -1); }
-    if (outline) { c.strokeStyle = outline; c.lineWidth = fs * line; c.strokeText(ch, 0, 0); }
-    c.fillStyle = fg;
-    c.fillText(ch, 0, 0);
-    c.restore();
-  });
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.fillStyle = fg; if (outline) c.strokeStyle = outline; c.font = F;
+  const fs = vertical ? most : most * Math.min(1, w / ((c.measureText(text).width * squash * most) / 100 || 1)); // viền dày theo cỡ chữ thật
+  chars.forEach((ch, i) => write(c, F, fs, ch, x + w / 2, y + step * (i + 0.53), { wide: squash, line: outline ? fs * line : 0, turn: vertical && 'ー〜'.includes(ch) }));
   c.restore();
 }
 
@@ -288,12 +278,15 @@ class Pen {
   halo(x: number, y: number, z: number, r: number) { this.k.lamps.push({ p: new THREE.Vector3(...this.world([x, y, z])), r: r * Math.cbrt(Math.abs(this.m.determinant())) }); }
 
   tri(a: P3, b: P3, c: P3, ca: THREE.Color, cb = ca, cc = ca) {
-    const A = this.world(a); let B = this.world(b), D = this.world(c);
-    if (this.flip) { [B, D] = [D, B]; [cb, cc] = [cc, cb]; }
-    const n = cross(sub(B, A), sub(D, A)), l = Math.hypot(...n);
+    if (this.flip) { let t: P3 | THREE.Color = b; b = c; c = t; t = cb; cb = cc; cc = t; }
+    const e = this.e, e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], ea = e[10], ec = e[12], ed = e[13], ee = e[14];
+    const ax = e0 * a[0] + e4 * a[1] + e8 * a[2] + ec, ay = e1 * a[0] + e5 * a[1] + e9 * a[2] + ed, az = e2 * a[0] + e6 * a[1] + ea * a[2] + ee;
+    const bx = e0 * b[0] + e4 * b[1] + e8 * b[2] + ec, by = e1 * b[0] + e5 * b[1] + e9 * b[2] + ed, bz = e2 * b[0] + e6 * b[1] + ea * b[2] + ee;
+    const cx = e0 * c[0] + e4 * c[1] + e8 * c[2] + ec, cy = e1 * c[0] + e5 * c[1] + e9 * c[2] + ed, cz = e2 * c[0] + e6 * c[1] + ea * c[2] + ee;
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az, nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.sqrt(nx * nx + ny * ny + nz * nz);
     if (l < 1e-9) return;
-    const g = this.b.solid, x = n[0] / l, y = n[1] / l, z = n[2] / l, [r, s, t] = this.emit;
-    g.pos.push(A[0], A[1], A[2], B[0], B[1], B[2], D[0], D[1], D[2]);
+    const g = this.b.solid, x = nx / l, y = ny / l, z = nz / l, r = this.emit[0], s = this.emit[1], t = this.emit[2];
+    g.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
     g.nor.push(x, y, z, x, y, z, x, y, z);
     g.col.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
     g.night.push(r, s, t, r, s, t, r, s, t);

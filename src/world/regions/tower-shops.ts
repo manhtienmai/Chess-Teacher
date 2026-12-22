@@ -2,7 +2,6 @@ import { rng } from '../../core/math';
 import { StreetKit, akachochin, menuBoard, pot, type Label } from '../city';
 import { interior, type Trade } from '../interiors';
 import { FONT } from '../kit';
-import { TOWER_AT } from './tower-layout';
 
 /** Các tiệm riêng của phố Shiba và gian hàng FootTown: mỗi tiệm một tên, một nghề, một khung cửa. */
 export type { Trade };
@@ -35,19 +34,6 @@ export function boutique(k: StreetKit, kind: Trade, name: string, w: number, see
   k.lamp(0, 1.7, 0.6, 3); k.pool(0, 1.5, w * 0.52, '#ffb566', 0.34);
 }
 
-/** Cửa hàng tiện lợi: kính trong nhìn thấy tủ lạnh, kệ hàng và quầy; đèn trắng dịu chứ không loá. */
-export function konbiniShop(k: StreetKit) {
-  const w = 10.5, d = 7.5, f = d / 2;
-  k.box('#c9ccd0', w + 0.4, 0.15, d + 0.8, 0, 0, 0.2); k.box('#eceeec', w, 3.7, d, 0, 0.12, 0); k.box('#dfe2e3', w + 0.2, 0.18, d + 0.2, 0, 3.75, 0);
-  for (const e of [-1, 1]) k.label({ ...room('konbini', e + 2, 2.25, 2, 0.62) }, 3.62, 2.25, e * 3.1, 1.44, f + 0.03);
-  k.label({ ...room('konbini', 7, 2.25, 1, 0.66) }, 2.3, 2.25, 0, 1.44, f + 0.03); // cửa tự động
-  for (const x of [-4.95, -3.7, -2.45, -1.2, 0, 1.2, 2.45, 3.7, 4.95]) k.box('#8d979f', x ? 0.07 : 0.05, 2.32, 0.1, x, 0.3, f + 0.05); for (const y of [0.27, 2.56]) k.box('#8d979f', w - 0.5, 0.08, 0.1, 0, y, f + 0.05);
-  k.label({ text: '自動', bg: '#f2c233', fg: '#24262c', font: 'body', glow: 0.2 }, 0.26, 0.13, -0.3, 1.5, f + 0.06); k.label({ text: '営業中', sub: '24時間', bg: '#1f7f56', fg: '#ffffff', font: 'body', glow: 0.5 }, 0.62, 0.42, 1.7, 0.82, f + 0.06);
-  let y = 2.72; for (const [c, h] of [['#2f9e6e', 0.26], ['#ffffff', 0.12], ['#ef7f3a', 0.16]] as const) { k.box(c, w + 0.24, h, d + 0.24, 0, y, 0); y += h; }
-  k.box('#ffffff', 5.6, 0.86, 0.14, -1.2, 2.86, f + 0.16); k.label({ text: 'コンビニ さくら', bg: '#fbfbf7', fg: '#1f7f56', glow: 0.62, size: 0.66 }, 5.4, 0.76, -1.2, 3.29, f + 0.24);
-  k.box('#5d676d', 0.5, 0.9, 0.44, 4.3, 0.15, f + 0.5); k.box('#2f77c4', 0.5, 0.9, 0.44, 4.85, 0.15, f + 0.5); // thùng phân loại rác
-  k.pool(0, f + 1.8, 5.2, '#e8f0ff', 0.26); k.lamp(0, 1.7, f + 0.7, 3); k.block(w + 0.1, d + 0.1, 0, 0, 4); k.block(1.2, 0.5, 4.6, f + 0.5, 1.1);
-}
 /** Máy bán nước: mặt trưng bày sáng vừa đủ thấy màu lon. */
 export function vendingBox(k: StreetKit, body: string, text: string, seed: number) {
   k.box(body, 1.1, 1.95, 0.8);
@@ -76,9 +62,9 @@ const lobby: Label = { key: 'sanh-thap', glow: 0.92, res: 96, draw: (c, W, H) =>
   for (const x of [0.2, 0.86]) { c.fillStyle = '#a9583c'; c.fillRect((x - 0.018) * W, 0.76 * H, 0.036 * W, 0.08 * H); c.fillStyle = '#4f8048'; for (let i = 0; i < 9; i++) { c.beginPath(); c.ellipse((x + (i - 4) * 0.007) * W, (0.68 - Math.abs(i - 4) * -0.008) * H, 0.007 * W, 0.075 * H, (i - 4) * 0.22, 0, 7); c.fill(); } }
 } };
 /** Kính tầng trệt mặt nam của FootTown: tám gian hàng sáng đèn và sảnh thang máy ở giữa. */
-export function footTownShops(k: StreetKit) {
-  const front = TOWER_AT.z + 23, bays: [Trade, string, string, string][] = [['court', 'フードコート', '#2f6a4a', '#fff6e0'], ['crepe', 'クレープ', '#f7d3d8', '#b3355c'], ['gacha', 'ガチャガチャ', '#46407a', '#ffe08a'], ['omiyage', 'おみやげ', '#d4432a', '#fff6e6'], ['ticket', 'チケット', '#24406a', '#ffffff'], ['postcard', '絵はがき', '#efe2c4', '#7a3a2a'], ['sembei', 'お菓子', '#8f2f24', '#fff0cf'], ['kissa', '喫茶 タワー', '#3a1f18', '#f0c56a']];
-  k.at(TOWER_AT.x, TOWER_AT.y, front, 0, () => {
+export function footTownShops(k: StreetKit, tower: { x: number; y: number; z: number }) {
+  const front = tower.z + 23, bays: [Trade, string, string, string][] = [['court', 'フードコート', '#2f6a4a', '#fff6e0'], ['crepe', 'クレープ', '#f7d3d8', '#b3355c'], ['gacha', 'ガチャガチャ', '#46407a', '#ffe08a'], ['omiyage', 'おみやげ', '#d4432a', '#fff6e6'], ['ticket', 'チケット', '#24406a', '#ffffff'], ['postcard', '絵はがき', '#efe2c4', '#7a3a2a'], ['sembei', 'お菓子', '#8f2f24', '#fff0cf'], ['kissa', '喫茶 タワー', '#3a1f18', '#f0c56a']];
+  k.at(tower.x, tower.y, front, 0, () => {
     const L = (29 - 4.6) / 4;
     bays.forEach(([kind, name, bg, fg], i) => {
       const c = i < 4 ? -29 + L * (i + 0.5) : 4.6 + L * (i - 3.5), edge = i === 0 ? 0.36 : i === 7 ? -0.36 : 0, w = L - 0.74 - Math.abs(edge) * 0.5;

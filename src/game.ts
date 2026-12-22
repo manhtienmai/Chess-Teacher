@@ -265,6 +265,8 @@ export class Game {
     this.setMode('trip');
     this.ui.trip(to, period);
     this.sound.rail(4.2);
+    to.load().catch(() => {}); // tải mã và chữ trong lúc đoàn tàu chạy; lỗi mạng thì `enter` báo bên dưới
+    void glyphs(to.glyphs);
     await wait(500); // để màn hình tàu kịp hiện trước khi máy bận dựng cảnh
     try {
       await this.enter(id);
@@ -811,8 +813,10 @@ export class Game {
       if (period !== undefined) this.region.sky.snap(period);
       this.refresh(); this.setMode('play');
     },
+    /** Vào vùng như khi đi tàu, trả về số mili giây dựng cảnh và biên dịch shader. */
+    enter: async (id: RegionId, R?: new (lite: boolean) => Region) => { const t = performance.now(); await this.enter(id, R); const a = performance.now(); if (quality.post) await this.post.warm(this.region.scene, this.rig.camera); return { build: a - t, warm: performance.now() - a, programs: this.renderer.info.programs?.length ?? 0 }; },
     /** Dựng một lớp Region bất kỳ làm sân khấu thử. */
-    stage: async (R: new (lite: boolean) => Region) => { await this.enter('town', R); this.setMode('play'); },
+    stage: async (R: new (lite: boolean) => Region, id: RegionId = 'town') => { await this.enter(id, R); this.refresh(); this.setMode('play'); },
     go: (x: number, z: number, yaw = 0, pitch = 0.2, dist = 6.4, level = 0) => { this.place({ x, z, yaw, level }); this.rig.pitch = pitch; this.rig.dist = dist; },
     time: (p: number) => { this.region.sky.snap(p); },
     /** Camera tự do: giống hệt một điểm ngắm. */
@@ -829,6 +833,7 @@ export class Game {
     hud: (on: boolean) => { document.body.classList.toggle('scenic', !on); },
     tick: (s: number) => { for (let i = 0; i < s * 30; i++) this.update(1 / 30); },
     info: () => ({ mode: this.mode, here: this.here, level: this.region.level, pos: this.pos.toArray().map((v) => +v.toFixed(2)), near: this.near?.id, tier: quality.tier, ratio: this.ratio, calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures }),
+    eye: () => this.rig.position.toArray(),
     interact: () => this.interact(),
     travel: (id: RegionId) => this.travel(id),
     text: plain,

@@ -7,7 +7,18 @@ import type { Line, Option, Word } from '../learning/types';
 import type { DecorItem } from '../world/garden';
 import type { Area, Gate, Ride, Viewpoint } from '../world/region';
 import { LINE, type RegionId, type RegionInfo } from '../world/regions';
+import mapData from '../world/regions/shiba/map-data.json?url';
 import { PERIODS } from '../world/sky';
+
+/** Ghi nguồn bản đồ: điều kiện sử dụng của cả ba bộ dữ liệu, không được bỏ. ODbL còn đòi cho người chơi lấy được tệp dữ liệu rút ra từ OpenStreetMap. */
+const out = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+const CREDITS = `<h2 style="margin-top:28px;font-size:20px" id="credits">Nguồn dữ liệu</h2>
+  <p>Khu quanh Tháp Tokyo dựng theo bản đồ thật, đã giản lược cho vừa trò chơi.</p>
+  <dl class="credits">
+    <dt>Đường, lối đi, bậc thang, móng nhà</dt><dd>${out('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, giấy phép ${out('https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL 1.0')}. <a href="${mapData}" download="sakura-machi-map-data.json">Tải tệp bản đồ của trò chơi</a>, cũng theo ODbL.</dd>
+    <dt>Chiều cao nhà</dt><dd lang="ja">${out('https://www.mlit.go.jp/plateau/', '3D都市モデル（Project PLATEAU）港区（2025年度）')}（国土交通省）を加工して作成</dd>
+    <dt>Địa hình</dt><dd lang="ja">${out('https://maps.gsi.go.jp/development/ichiran.html', '地理院タイル（標高タイル（基盤地図情報数値標高モデル））')}（国土地理院）を加工して作成</dd>
+  </dl>`;
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -345,7 +356,8 @@ export class UI {
       <div class="pick" role="group" aria-label="Đồ họa"><span>Đồ họa<small>Tự động sẽ giảm hiệu ứng nếu máy chạy chậm</small></span><div>${([['auto', 'Tự động'], ['high', 'Đẹp nhất'], ['low', 'Nhẹ']] as [Graphics, string][]).map(([v, t]) => `<button class="opt" type="button" data-g="${v}" aria-pressed="${S.graphics === v}">${t}</button>`).join('')}</div></div>
       <h2 style="margin-top:28px;font-size:20px">Điều khiển</h2>
       <p>W A S D hoặc phím mũi tên để đi, Shift để chạy, Space để nhảy, E để tương tác, kéo chuột để xoay, lăn chuột để phóng to; phóng hết cỡ để nhìn qua mắt nhân vật. Trên điện thoại: kéo nửa trái màn hình để đi, nửa phải để xoay.</p>
-      <button class="plain" type="button" id="btn-reset">Xóa tiến trình và chơi lại từ đầu</button>`);
+      <button class="plain" type="button" id="btn-reset">Xóa tiến trình và chơi lại từ đầu</button>
+      ${CREDITS}`);
     $('sheet').querySelectorAll<HTMLButtonElement>('.toggle').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.k as (typeof rows)[number][0];
       S[k] = !S[k];

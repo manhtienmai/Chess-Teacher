@@ -9,7 +9,7 @@ Game web 3D học tiếng Nhật. Bạn tạo nhân vật, sống trong một th
 | 桜町 Thị trấn Hoa Anh Đào | Phố nhỏ, quán mì, ao cá chép, đền Inari, khu vườn của bạn, pháo hoa |
 | 河口湖 Hồ Kawaguchi và núi Phú Sĩ | Núi soi bóng xuống hồ, đường hoa ven hồ, cổng torii giữa trời, du thuyền 遊覧船 |
 | 桜寺 Chùa Sakura | Hội hoa trước cổng chùa, thềm đá, vườn đá, tháp năm tầng và núi Phú Sĩ trong một khung hình |
-| 東京タワー Tháp Tokyo | Phố đèn, công viên Shiba, chùa cổ, khe phong, đài quan sát 150 m với sàn kính |
+| 東京タワー Tháp Tokyo | Khu quanh tháp theo bản đồ thật, tỉ lệ 1:1: phố Daimon, chùa Zōjō-ji, công viên Shiba, gò mộ cổ Maruyama, khe Momiji; tháp theo số đo thật, đài quan sát hai tầng 145 m và 150 m có ô kính sàn |
 | スカイツリー Tokyo Skytree | Cổng Kaminarimon, phố Nakamise, thuyền đèn trên sông Sumida, đài 350 m và hành lang kính 450 m |
 
 Tổng cộng 87 từ vựng, 13 nhân vật trò chuyện được, 35 điểm ngắm cảnh 絶景 và 8 con dấu. Cảnh nào cũng có bốn buổi: sáng, trưa, chiều tà và đêm.
@@ -21,6 +21,7 @@ npm install
 npm run dev            # mở http://localhost:5173
 npm run build          # bản web trong dist/, đưa lên bất kỳ host tĩnh nào
 npm run build:single   # gom thành một file HTML duy nhất trong dist-single/
+npm run check:tower    # kiểm tra vùng Tháp Tokyo và bốn vùng còn lại, cần Chrome, khoảng 4 phút
 ```
 
 | Phím | Tác dụng |
@@ -54,7 +55,7 @@ src/
   render/                 hậu kỳ HDR, mặt nước soi bóng, mức đồ họa
   characters/avatar.ts    nhân vật và hoạt hình
   world/region.ts         lớp nền của một vùng đất: va chạm, điểm tương tác, thang máy, thuyền
-  world/regions/          năm vùng đất và tuyến tàu (index.ts)
+  world/regions/          năm vùng đất và tuyến tàu (index.ts); shiba/ là khu Tháp Tokyo, dựng từ map-data.json
   world/landmarks/        núi Phú Sĩ, tháp năm tầng, Tháp Tokyo, Skytree
   world/                  bầu trời, cây cối, thành phố, đám đông, xe cộ, tàu, pháo hoa, bộ dựng hình
   learning/regions/       từ vựng và hội thoại của từng vùng
@@ -74,9 +75,21 @@ Ngân sách mỗi khung hình (tính cả bóng đổ và ảnh soi nước): t�
 
 Những gì đã làm, chưa làm và nên làm tiếp: xem [docs/TIEN-DO.md](docs/TIEN-DO.md).
 
+## Nguồn dữ liệu
+
+Khu quanh Tháp Tokyo dựng theo bản đồ thật. Ba nguồn dưới đây cũng ghi ở cuối bảng Cài đặt trong game; khi phát hành phải giữ nguyên.
+
+| Nguồn | Dùng cho |
+| --- | --- |
+| [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | Đường, lối đi, bậc thang, móng nhà |
+| [3D都市モデル（Project PLATEAU）港区（2025年度）](https://www.mlit.go.jp/plateau/)（国土交通省）を加工して作成 | Chiều cao nhà |
+| [地理院タイル（標高タイル（基盤地図情報数値標高モデル））](https://maps.gsi.go.jp/development/ichiran.html)（国土地理院）を加工して作成 | Địa hình |
+
+Tệp `src/world/regions/shiba/map-data.json` và dữ liệu gốc `tools/tower/source/osm-area.json.gz` rút từ OpenStreetMap nên theo giấy phép ODbL; mã nguồn của game thì không. Cách sinh lại tệp này: `node tools/tower/bake.mjs`.
+
 ## Giới hạn hiện tại
 
 - Tiến trình lưu trong trình duyệt đang dùng, chưa đồng bộ giữa các máy.
 - Giọng đọc phụ thuộc vào giọng tiếng Nhật có sẵn trên thiết bị.
-- Khoảng cách và địa thế được thu gọn cho dễ dạo chơi, không phải bản đồ đúng tỉ lệ. Chùa Sakura là nơi hư cấu, lấy cảm hứng từ chùa Chureito.
+- Chỉ khu quanh Tháp Tokyo theo bản đồ thật, đúng tỉ lệ (sai khác đã biết: xem mục 11 của `docs/specs/khu-thap-tokyo.md`). Bốn vùng kia được thu gọn cho dễ dạo chơi. Chùa Sakura là nơi hư cấu, lấy cảm hứng từ chùa Chureito.
 - Nội dung ở mức sơ cấp (N5, có vài mẫu câu N4) và nên được giáo viên tiếng Nhật rà lại trước khi phát hành.

@@ -1,10 +1,10 @@
 # Tiến độ Sakura Machi
 
-Cập nhật: 22/12/2026, ngay sau khi tạm dừng việc tinh chỉnh bốn danh thắng.
+Cập nhật: 23/12/2026, sau khi dựng lại khu quanh Tháp Tokyo theo bản đồ thật.
 
 ## Mở game
 
-- **Không cài gì:** mở trang chơi thử <https://claude.ai/artifact/R8Ei3eJgcoPW3tbzw8jEws>. Trang này đang để riêng tư, chỉ tài khoản của chủ dự án mở được.
+- **Không cài gì:** mở trang chơi thử <https://claude.ai/artifact/R8Ei3eJgcoPW3tbzw8jEws>. Trang này đang để riêng tư, chỉ tài khoản của chủ dự án mở được, và vẫn là bản cũ: chưa có khu Tháp Tokyo mới.
 - **Chạy trên máy mình** (cần Node 20.19 trở lên):
 
 ```bash
@@ -23,9 +23,16 @@ npm run dev        # rồi mở http://localhost:5173
 | Thị trấn Hoa Anh Đào | 29 | 4 | 2 | Phố nhỏ, ao cá chép, đền Inari, vườn riêng, pháo hoa |
 | Hồ Kawaguchi và núi Phú Sĩ | 13 | 2 | 6 | Núi soi bóng xuống hồ, đường hoa, cổng torii giữa trời, du thuyền |
 | Chùa Sakura | 14 | 3 | 7 | Hội hoa, thềm đá, vườn đá, tháp năm tầng cùng núi Phú Sĩ |
-| Tháp Tokyo | 16 | 2 | 13 | Phố đèn, công viên, chùa cổ, khe phong, đài 150 m có sàn kính |
+| Tháp Tokyo | 16 | 2 | 13 | Phố, chùa Zōjō-ji, công viên Shiba, khe Momiji theo bản đồ thật tỉ lệ 1:1; tháp theo số đo thật, đài hai tầng 145 m và 150 m có ô kính sàn |
 | Tokyo Skytree | 15 | 2 | 7 | Kaminarimon, Nakamise, thuyền đèn, đài 350 m, hành lang kính 450 m |
 | **Tổng** | **87** | **13** | **35** | 8 con dấu, 4 buổi trong ngày |
+
+### Khu quanh Tháp Tokyo
+
+- Vị trí tháp, chùa, công viên, 1.710 nhà, 365 đoạn đường và 390 lối đi lấy từ OpenStreetMap; chiều cao nhà từ PLATEAU; độ cao mặt đất từ Cục Địa lý Nhật. Từ cửa ga Shibakōen A4 đi bộ tới chân tháp là 773 m.
+- Phần bản đồ không ghi (mặt tiền nhà, thác và suối trong khe Momiji, số bậc cửa ga) dựng phỏng theo ảnh. Danh sách đầy đủ ở mục 11 của `docs/specs/khu-thap-tokyo.md`.
+- Tệp lưu cũ mở ra vẫn còn đủ từ, con dấu, điểm ngắm và bưu ảnh.
+- Nguồn dữ liệu ghi trong bảng Cài đặt và README; khi phát hành phải giữ.
 
 ### Tính năng
 
@@ -38,7 +45,14 @@ npm run dev        # rồi mở http://localhost:5173
 
 ### Đã kiểm tra
 
-Tất cả đều chạy trên trình duyệt trong máy ảo, dùng card đồ họa giả lập.
+Khu Tháp Tokyo mới, ngày 23/12/2026, bằng `npm run check:tower` trên Chrome của máy đang phát triển:
+
+- 36 hạng mục so vị trí với bản đồ; tới được cả 36 điểm tương tác; 54 chỗ đứng đo khối lượng vẽ, cả ba cỡ màn hình đều trong ngân sách. Nặng nhất: máy tính 1,46 triệu tam giác, điện thoại cầm ngang 877 nghìn, cầm dọc 789 nghìn.
+- Bốn vùng còn lại giữ nguyên lối đi và điểm tương tác như trước.
+- Từ lúc bấm đi tới lúc vào chơi, bản đóng gói, trình duyệt vừa mở lần đầu: máy tính 9,4 giây (bản cũ 9,2), điện thoại giả lập cầm ngang 8,1 giây (bản cũ 8,7). Những lần sau khoảng 4,4 giây.
+- Chơi thử hai bản đóng gói (thư mục web và một tệp) như người chơi: tạo nhân vật, đi tàu tới tháp, xem phim giới thiệu, đi bộ, mở Cài đặt, tải tệp bản đồ. Không lỗi JavaScript.
+
+Các mục dưới đây kiểm tra trước đó, trên trình duyệt trong máy ảo, dùng card đồ họa giả lập.
 
 - Cả năm vùng, ở mức máy tính lẫn mức điện thoại: tới được mọi từ vựng, nhân vật, điểm ngắm; không lỗi JavaScript; khối lượng vẽ nằm trong ngân sách ghi ở README.
 - Đi theo mũi tên từ ga tới được cả 123 điểm có thể đi bộ tới.
@@ -62,26 +76,27 @@ Ba người sửa vùng Phú Sĩ, chùa Sakura và Skytree bị dừng khi đang
 - Bờ ao vườn chùa ở Skytree (trước đây bị gãy thành bậc vuông).
 - Kéo chuột để tự ngắm khi vừa lên đài sau tháp ở chùa Sakura.
 - Vài góc nhỏ ở chùa Sakura: giá treo quẻ omikuji, giá ema, bảng bản đồ.
-- Phim giới thiệu Tháp Tokyo ở giây 14 (cục điều hòa từng che biển hiệu).
 
 ### Điểm yếu còn lại
 
 - Đứng tựa lưng sát tường hoặc sát gian lư hương thì camera rất gần, đầu nhân vật chiếm một góc màn hình.
 - Trên đường hoa ven hồ Kawaguchi có hai chỗ thân cây che mất đỉnh núi Phú Sĩ.
-- Ba chiếc dù ở quảng trường Tháp Tokyo chưa có khối chặn camera.
 - Ở hồ Kawaguchi, mũi tên có thể hiện "Đang tìm đường…" vài giây với những điểm xa trên núi.
-- Mức điện thoại ở hồ Kawaguchi và Tháp Tokyo đã dùng 99% ngân sách hình khối. Muốn thêm cảnh vật ở đó thì phải bớt chỗ khác.
+- Mức điện thoại ở hồ Kawaguchi đã dùng 99% ngân sách hình khối. Muốn thêm cảnh vật ở đó thì phải bớt chỗ khác.
+- Khu Tháp Tokyo cũng sát ngân sách trên điện thoại: 97% khi đứng trên đài, cầm ngang.
+- Khu Tháp Tokyo: lúc chiều tà đèn lồng trước Ankokuden hơi chói; quầng sáng dưới chân tháp vẽ như trên đất phẳng; nhìn từ đài xuống, tán cây hơi rực.
 - Thị trấn khởi đầu chưa được trau chuốt bằng bốn danh thắng.
 
 ### Chưa có
 
 - Đồng bộ tiến trình giữa các máy: hiện chỉ lưu trong trình duyệt đang chơi.
-- Kiểm thử tự động trong kho mã: các script kiểm tra ở trên là công cụ tạm, không nằm trong dự án.
+- Kiểm thử tự động cho bốn vùng còn lại: `npm run check:tower` chỉ xét kỹ khu Tháp Tokyo, với vùng khác thì chỉ so lối đi và điểm tương tác với bản trước.
+- Biểu tượng trang (favicon): trình duyệt báo 404 khi tìm, không ảnh hưởng trò chơi.
 - Địa chỉ web công khai. `npm run build` tạo thư mục `dist/` đưa lên host tĩnh nào cũng được.
 
 ## Nên làm tiếp
 
 1. Chơi thử trên một máy tính và một điện thoại thật, ghi lại chỗ giật và nghe thử âm thanh.
 2. Nhờ giáo viên tiếng Nhật đọc lại `src/learning/`.
-3. Xem lại bốn chỗ ở mục "Đã sửa nhưng chưa xem lại kỹ".
+3. Xem lại ba chỗ ở mục "Đã sửa nhưng chưa xem lại kỹ".
 4. Chọn nơi đặt web công khai nếu muốn cho người khác chơi.

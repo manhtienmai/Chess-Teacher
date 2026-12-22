@@ -31,6 +31,7 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   private cam = new THREE.PerspectiveCamera();
   private opts: Required<WaterOptions>;
   private busy = false;
+  private away: THREE.Object3D[] = [];
 
   constructor(geometry: THREE.BufferGeometry, sky: SkyColors, o: WaterOptions = {}) {
     const opts = { deep: '#2f7f86', alpha: 0.6, ripple: 0.4, mirror: 0.85, petals: 0, scale: 0.5, flow: [0.25, 0.1] as [number, number], reach: Infinity, ...o };
@@ -132,7 +133,9 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     r.setRenderTarget(this.rt);
     r.state.buffers.depth.setMask(true);
     r.clear();
+    const hid = this.away.filter((o) => o.visible); for (const o of hid) o.visible = false;
     r.render(scene, c);
+    for (const o of hid) o.visible = true;
     this.visible = true;
     shared.hero.value.w = following;
     r.shadowMap.autoUpdate = shadows;
@@ -141,7 +144,24 @@ export class Water extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.busy = false;
   }
 
+  /** Bỏ khỏi ảnh soi những vật tĩnh trong `root` ở xa mặt nước hơn `near` mét và thấp, vì trong nước không thấy được. Tháp cao thì vẫn giữ. */
+  spare(root: THREE.Object3D, near: number) {
+    root.updateMatrixWorld(true); this.updateMatrixWorld(true); if (!this.geometry.boundingBox) this.geometry.computeBoundingBox(); const pool = this.geometry.boundingBox!.clone().applyMatrix4(this.matrixWorld), box = new THREE.Box3();
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o === this) return; const g = o.geometry as THREE.BufferGeometry; if (!g.boundingBox) frame(g); box.copy(g.boundingBox!).applyMatrix4(o.matrixWorld);
+      const d = Math.hypot(Math.max(box.min.x - pool.max.x, pool.min.x - box.max.x, 0), Math.max(box.min.z - pool.max.z, pool.min.z - box.max.z, 0)); if (d > near && box.max.y - pool.min.y < d * 0.22) this.away.push(o);
+    });
+  }
+
   dispose() { this.rt.dispose(); this.geometry.dispose(); this.material.dispose(); }
+}
+
+/** Như `computeBoundingBox`, nhanh hơn nhiều lần vì đọc thẳng mảng đỉnh: `spare` phải xét mọi vật trong vùng. */
+function frame(g: THREE.BufferGeometry) {
+  const p = g.attributes.position; if (!(p instanceof THREE.BufferAttribute) || p.itemSize !== 3 || g.morphAttributes.position) { g.computeBoundingBox(); return; }
+  const a = p.array, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < 3; k++) { let u = Infinity, v = -Infinity; for (let i = k; i < a.length; i += 3) { const q = a[i]; if (q < u) u = q; if (q > v) v = q; } lo[k] = u; hi[k] = v; }
+  g.boundingBox = new THREE.Box3(new THREE.Vector3(...lo), new THREE.Vector3(...hi));
 }
 
 /** Đưa vật thể ra khỏi ảnh phản chiếu để tiết kiệm. */

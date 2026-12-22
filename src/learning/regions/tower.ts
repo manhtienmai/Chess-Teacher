@@ -41,7 +41,7 @@ const npcs: NpcSpec[] = [
             { ja: 'ごちそうさまでした。', romaji: 'Gochisōsama deshita.', vi: 'Cảm ơn vì bữa ăn.', why: 'ごちそうさまでした là câu nói sau khi ăn xong.' },
             { ja: 'お{大事|だいじ}に。', romaji: 'Odaiji ni.', vi: 'Giữ gìn sức khỏe nhé.', why: 'お大事に là lời chúc dành cho người đang ốm.' },
           ]);
-          await t.explain('Ra khỏi thang máy là gặp ngay cửa kính phía 西 (tây). Nhìn ra chân trời, hơi chếch sang trái.');
+          await t.explain('Ra khỏi thang máy, bạn sang dãy cửa kính bên phải có chữ 南西 (tây nam) rồi nhìn ra tận chân trời.');
         }
         return;
       }
@@ -77,7 +77,7 @@ const npcs: NpcSpec[] = [
       t.bow();
       await t.say({ ja: 'エレベーターは あちらです。{行|い}ってらっしゃい！', romaji: 'Erebētā wa achira desu. Itterasshai!', vi: 'Thang máy ở đằng kia ạ. Chúc bạn đi vui!' });
       await t.stamp('tawa');
-      await t.explain('Cửa thang máy nằm giữa mặt tiền, dưới hàng chữ 東京タワー. Lên tới nơi, nhớ tìm ô kính dưới sàn.');
+      await t.explain('Cửa thang máy nằm giữa mặt tiền, dưới hàng chữ 東京タワー. Lên tới nơi, nhớ đi cầu thang xuống tầng dưới của đài: ở đó có ô kính dưới sàn, và thang máy đưa bạn về mặt đất.');
     },
   },
   {
@@ -103,10 +103,10 @@ const npcs: NpcSpec[] = [
       await t.say({ ja: 'お{団子|だんご}を どうぞ。', romaji: 'Odango o dōzo.', vi: 'Mời bạn ăn bánh dango.' });
       await t.say({ ja: 'ところで、タワーを {見|み}てください。お{寺|てら}は {右|みぎ}ですか、{左|ひだり}ですか。', romaji: 'Tokoro de, tawā o mite kudasai. Otera wa migi desu ka, hidari desu ka.', vi: 'À này, bạn nhìn về phía tháp xem. Chùa ở bên phải hay bên trái?' });
       await t.choose('Quay mặt về phía tháp. Mái chùa nằm bên nào?', [
-        { ja: '{右|みぎ}です。', romaji: 'Migi desu.', vi: 'Bên phải ạ.', why: '右 (migi) là bên phải, phía đó là bãi cỏ và hàng cây xanh. Mái ngói lớn nằm phía bên kia.' },
-        { ja: '{左|ひだり}です。', romaji: 'Hidari desu.', vi: 'Bên trái ạ.', ok: true },
+        { ja: '{右|みぎ}です。', romaji: 'Migi desu.', vi: 'Bên phải ạ.', ok: true },
+        { ja: '{左|ひだり}です。', romaji: 'Hidari desu.', vi: 'Bên trái ạ.', why: '左 (hidari) là bên trái, phía đó chỉ có hàng cây xanh. Mái ngói lớn nằm phía bên kia.' },
       ]);
-      await t.say({ ja: 'そう、{左|ひだり}です。{夜|よる}の お{寺|てら}も きれいですよ。', romaji: 'Sō, hidari desu. Yoru no otera mo kirei desu yo.', vi: 'Đúng, bên trái. Chùa buổi tối cũng đẹp lắm đó.' });
+      await t.say({ ja: 'そう、{右|みぎ}です。{夜|よる}の お{寺|てら}も きれいですよ。', romaji: 'Sō, migi desu. Yoru no otera mo kirei desu yo.', vi: 'Đúng, bên phải. Chùa buổi tối cũng đẹp lắm đó.' });
       t.setFlag('haruto:met');
       await t.explain('Mẹo nhớ: chữ 右 có 口 (cái miệng), tay phải cầm đũa đưa thức ăn vào miệng.');
     },

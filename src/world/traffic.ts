@@ -201,7 +201,14 @@ export class Traffic {
   private height: (x: number, z: number) => number;
   private tmp = { x: 0, z: 0, dx: 0, dz: 0 };
 
-  constructor(private routes: Route[], o: { height?: (x: number, z: number) => number; seed?: number; lite?: boolean } = {}) {
+  /** Màu sơn và cỡ quầng đèn của từng xe, để xếp lại chỗ khi chỉ vẽ những xe ở gần. */
+  private coats: [number, number, number][] = [];
+  private eye: { x: number; z: number } | null = null;
+
+  /**
+   * `reach`: chỉ vẽ xe cách mắt (đặt bằng `look`) chừng này mét. `wary`: xe nhường cả xe thuộc tuyến khác, dùng khi các tuyến nhập làn hay cắt nhau.
+   */
+  constructor(private routes: Route[], private o: { height?: (x: number, z: number) => number; seed?: number; lite?: boolean; reach?: number; wary?: boolean } = {}) {
     this.height = o.height ?? (() => 0);
     const r = rng((o.seed ?? 1) * 77 + 5), n = new Map<VehicleKind, number>(), paints = new Map<VehicleKind, number[]>();
     routes.forEach((q, k) => {
@@ -212,7 +219,7 @@ export class Traffic {
       for (let i = 0; i < count; i++) {
         let p = r() * sum, kind = w[0][0]; for (const [a, v] of w) { p -= v; if (p <= 0) { kind = a; break; } }
         const slot = n.get(kind) ?? 0, list = MODELS[kind].paints, c = new THREE.Color(list[Math.floor(r() * list.length)]);
-        n.set(kind, slot + 1); (paints.get(kind) ?? paints.set(kind, []).get(kind)!).push(c.r, c.g, c.b, 0);
+        n.set(kind, slot + 1); (paints.get(kind) ?? paints.set(kind, []).get(kind)!).push(c.r, c.g, c.b, 0); this.coats.push([c.r, c.g, c.b]);
         this.cars.push({ kind, slot, s: ((i + 0.2 + r() * 0.5) / count) * t.len, v: 0, v0: (q.speed ?? 8) * (0.86 + r() * 0.24) * (kind === 'bicycle' ? 0.5 : kind === 'bus' ? 0.85 : 1), route: k, x: 0, z: 0, dx: 0, dz: 1, brake: 0 });
       }
     });
@@ -232,6 +239,8 @@ export class Traffic {
     this.update(0);
   }
 
+  /** Chỗ mắt đang nhìn, cho `reach`. */
+  look(eye: { x: number; z: number }) { this.eye = eye; }
   /** `player`: vị trí người chơi, để xe dừng nhường. */
   update(dt: number, player?: { x: number; z: number }) {
     dt = Math.min(dt, 0.1);
@@ -244,6 +253,12 @@ export class Traffic {
         if (next !== c) { let d = next.s - c.s; if (d <= 0) d += t.closed ? t.len : 1e6; gap = d - half - MODELS[next.kind].len / 2; lead = next.v; }
         for (const s of this.stops[k]) { let d = s.s - c.s - half; if (t.closed && d < -half) d += t.len; if (d < -0.6 || d > 45) continue; const l = signalState(s.group); if (l === 'red' || (l === 'amber' && d > (c.v * c.v) / 5)) if (d < gap) { gap = d; lead = 0; } }
         if (player) for (let d = 0.5; d < 11; d += 1.1) { t.at(c.s + half + d, this.tmp, this.routes[k].shift ?? 0); if (Math.hypot(this.tmp.x - player.x, this.tmp.z - player.z) < M.half + 0.75) { if (d - 1 < gap) { gap = d - 1; lead = 0; } break; } }
+        if (this.o.wary) for (const q of this.cars) {
+          if (q.route === k) continue; const x = q.x - c.x, z = q.z - c.z; if (Math.abs(x) > 16 || Math.abs(z) > 16) continue;
+          const f = x * c.dx + z * c.dz, s = Math.abs(x * c.dz - z * c.dx), side = M.half + MODELS[q.kind].half + 0.25; if (f <= 0 || s > side) continue;
+          const back = -(x * q.dx + z * q.dz), across = Math.abs(x * q.dz - z * q.dx); if (back > 0 && across < side && this.cars.indexOf(q) > this.cars.indexOf(c)) continue; // cả hai cùng thấy nhau: xe đứng trước trong danh sách đi trước
+          const cos = q.dx * c.dx + q.dz * c.dz, d = f - half - (MODELS[q.kind].len / 2) * Math.abs(cos) - MODELS[q.kind].half * Math.sqrt(Math.max(0, 1 - cos * cos)); if (d < gap) { gap = d; lead = Math.max(0, q.v * cos); }
+        }
         // Mô hình xe bám đuôi IDM
         const want = 1.8 + Math.max(0, c.v * 1.25 + (c.v * (c.v - lead)) / 4.6), a = 1.5 * (1 - (c.v / c.v0) ** 4 - (gap < Infinity ? (want / Math.max(gap, 0.25)) ** 2 : 0));
         c.v = Math.max(0, c.v + clamp(a, -7, 1.5) * dt); c.s += c.v * dt; c.brake += ((a < -0.7 || c.v < 0.15 ? 1 : 0) - c.brake) * Math.min(1, dt * 8);
@@ -251,15 +266,22 @@ export class Traffic {
       });
     });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    const used = new Map<VehicleKind, number>(), eye = this.o.reach ? this.eye : null; let seen = 0;
     this.cars.forEach((c, i) => {
       const t = this.tracks[c.route], M = MODELS[c.kind], L = this.routes[c.route].shift ?? 0, a = t.at(c.s + M.base / 2, { x: 0, z: 0, dx: 0, dz: 0 }, L), b = t.at(c.s - M.base / 2, { x: 0, z: 0, dx: 0, dz: 0 }, L);
       const ya = this.height(a.x, a.z), yb = this.height(b.x, b.z), l = Math.hypot(a.x - b.x, a.z - b.z) || 1;
       c.x = (a.x + b.x) / 2; c.z = (a.z + b.z) / 2; c.dx = (a.x - b.x) / l; c.dz = (a.z - b.z) / l;
       const fade = t.closed ? 1 : clamp(Math.min(c.s, t.len - c.s) / 3, 0.001, 1);
       q.setFromEuler(e.set(-Math.atan2(ya - yb, l), Math.atan2(c.dx, c.dz), 0)); p.set(c.x, (ya + yb) / 2, c.z); m4.compose(p, q, one.setScalar(fade));
-      this.mesh.get(c.kind)!.setMatrixAt(c.slot, m4); this.paint.get(c.kind)!.setW(c.slot, c.brake);
-      p.y += 0.03; m4.compose(p, q, one); this.beams!.setMatrixAt(i, m4); one.setScalar(1);
+      let slot = c.slot, n = i;
+      if (this.o.reach) { // dồn các xe ở gần về đầu bảng, phần còn lại không vẽ
+        if (eye && Math.hypot(c.x - eye.x, c.z - eye.z) > this.o.reach) { one.setScalar(1); return; }
+        slot = used.get(c.kind) ?? 0; used.set(c.kind, slot + 1); n = seen++; this.paint.get(c.kind)!.setXYZ(slot, ...this.coats[i]); (this.beams!.geometry.getAttribute('aSize') as THREE.InstancedBufferAttribute).setXYZ(n, M.len, M.half, M.beam);
+      }
+      this.mesh.get(c.kind)!.setMatrixAt(slot, m4); this.paint.get(c.kind)!.setW(slot, c.brake);
+      p.y += 0.03; m4.compose(p, q, one); this.beams!.setMatrixAt(n, m4); one.setScalar(1);
     });
+    if (this.o.reach) { for (const [kind, m] of this.mesh) { m.count = used.get(kind) ?? 0; m.visible = m.count > 0; } if (this.beams) { this.beams.count = seen; this.beams.visible = seen > 0; this.beams.geometry.getAttribute('aSize').needsUpdate = true; } }
     for (const m of this.mesh.values()) m.instanceMatrix.needsUpdate = true;
     for (const a of this.paint.values()) a.needsUpdate = true;
     if (this.beams) this.beams.instanceMatrix.needsUpdate = true;
