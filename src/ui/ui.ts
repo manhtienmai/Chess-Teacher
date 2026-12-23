@@ -6,18 +6,22 @@ import { CONTENT, WORDS, wordById } from '../learning/content';
 import type { Line, Option, Word } from '../learning/types';
 import type { DecorItem } from '../world/garden';
 import type { Area, Gate, Ride, Viewpoint } from '../world/region';
-import { LINE, type RegionId, type RegionInfo } from '../world/regions';
+import { HAS_CITY, LINE, type RegionId, type RegionInfo } from '../world/regions';
 import mapData from '../world/regions/shiba/map-data.json?url';
 import { PERIODS } from '../world/sky';
 
 /** Ghi nguồn bản đồ: điều kiện sử dụng của cả ba bộ dữ liệu, không được bỏ. ODbL còn đòi cho người chơi lấy được tệp dữ liệu rút ra từ OpenStreetMap. */
 const out = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
 const CREDITS = `<h2 style="margin-top:28px;font-size:20px" id="credits">Nguồn dữ liệu</h2>
-  <p>Khu quanh Tháp Tokyo dựng theo bản đồ thật, đã giản lược cho vừa trò chơi.</p>
+  <p>Khu quanh Tháp Tokyo${HAS_CITY ? ' và thành phố Tokyo' : ''} dựng theo bản đồ thật, đã giản lược cho vừa trò chơi.</p>
   <dl class="credits">
     <dt>Đường, lối đi, bậc thang, móng nhà</dt><dd>${out('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, giấy phép ${out('https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL 1.0')}. <a href="${mapData}" download="sakura-machi-map-data.json">Tải tệp bản đồ của trò chơi</a>, cũng theo ODbL.</dd>
     <dt>Chiều cao nhà</dt><dd lang="ja">${out('https://www.mlit.go.jp/plateau/', '3D都市モデル（Project PLATEAU）港区（2025年度）')}（国土交通省）を加工して作成</dd>
-    <dt>Địa hình</dt><dd lang="ja">${out('https://maps.gsi.go.jp/development/ichiran.html', '地理院タイル（標高タイル（基盤地図情報数値標高モデル））')}（国土地理院）を加工して作成</dd>
+    <dt>Địa hình</dt><dd lang="ja">${out('https://maps.gsi.go.jp/development/ichiran.html', '地理院タイル（標高タイル（基盤地図情報数値標高モデル））')}（国土地理院）を加工して作成</dd>${HAS_CITY ? `
+    <dt>Thành phố Tokyo: đường, sông, ga, công viên, tháp mới</dt><dd>${out('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')} (ODbL 1.0), qua ${out('https://openfreemap.org/', 'OpenFreeMap')} và ${out('https://www.openmaptiles.org/', '© OpenMapTiles')}. Dữ liệu rút ra nằm trong thư mục <a href="${import.meta.env.BASE_URL}tokyo/LICENSE.txt" target="_blank" rel="noopener">tokyo/</a> của trò chơi, cũng theo ODbL.</dd>
+    <dt>Thành phố Tokyo: nhà</dt><dd lang="ja">${out('https://www.mlit.go.jp/plateau/', '3D都市モデル（Project PLATEAU）東京都23区（2020年度）')}（国土交通省）を加工して作成。${out('https://github.com/indigo-lab/plateau-tokyo23ku-building-mvt-2020', 'indigo-lab')} 配信タイルを使用</dd>
+    <dt>Tên khu phố</dt><dd lang="ja">${out('https://www.post.japanpost.jp/zipcode/download.html', '郵便番号データ')}（日本郵便）を加工して作成</dd>
+    <dt>Nắp cống</dt><dd>Vị trí theo danh sách nắp cống thiết kế của ${out('https://www.gesui.metro.tokyo.lg.jp/', '東京都下水道局')} và các quận. Hình trên nắp do trò chơi tự vẽ, không phải bản sao nắp thật.</dd>` : ''}
   </dl>`;
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -32,14 +36,16 @@ const ICON = {
   speak: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.500 9.500z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>',
 };
-const speakBtn = (ja: string) => `<button class="speak" type="button" data-speak="${plain(ja).replace(/[&"<>]/g, '')}" aria-label="Nghe phát âm">${ICON.speak}</button>`;
-const closeBtn = (label: string) => `<button class="close" type="button" data-close aria-label="${label}">${ICON.close}</button>`;
+export const speakBtn = (ja: string) => `<button class="speak" type="button" data-speak="${plain(ja).replace(/[&"<>]/g, '')}" aria-label="Nghe phát âm">${ICON.speak}</button>`;
+export const closeBtn = (label: string) => `<button class="close" type="button" data-close aria-label="${label}">${ICON.close}</button>`;
 const times = (now: number, best = -1) => `<div class="times" role="group" aria-label="Thời gian trong ngày">${PERIODS.map((p, i) => `<button type="button" data-p="${i}" aria-pressed="${i === now}" title="${p.vi}${i === best ? ', đẹp nhất ở đây' : ''}"><b lang="ja">${p.ja}</b>${i === best ? '<i></i>' : ''}</button>`).join('')}</div>`;
 const romaji = (s: string) => (s ? `<p class="romaji">${ruby(s)}</p>` : '');
 
 export class UI {
-  private leave: ((e: Left) => void) | null = null;
-  private advance: (() => void) | null = null;
+  /** Rời hộp thoại đang mở (Esc). Các bảng ở tệp khác (`covers.ts`) cũng đặt được. */
+  leave: ((e: Left) => void) | null = null;
+  /** Việc phím E, Space, Enter sẽ làm. */
+  advance: (() => void) | null = null;
   private sheetClosed: (() => void) | null = null;
   pitch = 1;
 
@@ -80,7 +86,7 @@ export class UI {
     t.querySelector('[data-close]')!.addEventListener('click', () => this.quitTalk());
     return t;
   }
-  private wait<T>(run: (done: (v: T) => void) => void): Promise<T> {
+  wait<T>(run: (done: (v: T) => void) => void): Promise<T> {
     return new Promise<T>((ok, no) => {
       this.leave = no;
       run((v) => { this.leave = null; this.advance = null; ok(v); });
@@ -220,10 +226,10 @@ export class UI {
 
   // ——— Bảng bên ———
   get sheetOpen() { return !$('sheet').hidden; }
-  private openSheet(html: string): Promise<void> {
+  openSheet(html: string, look = ''): Promise<void> {
     const s = $('sheet');
     $('toasts').replaceChildren();
-    s.className = 'sheet';
+    s.className = `sheet ${look}`;
     s.innerHTML = closeBtn('Đóng') + html;
     s.hidden = $('scrim').hidden = false;
     s.scrollTop = 0;
@@ -287,7 +293,7 @@ export class UI {
   }
 
   /** Khung cửa sổ tàu trong lúc vùng mới được dựng. Hoạt ảnh chạy bằng CSS nên không khựng khi máy đang bận. */
-  trip(to: RegionInfo, period: number) {
+  trip(to: Pick<RegionInfo, 'ja' | 'kana' | 'romaji' | 'vi'>, period: number) {
     const t = $('trip');
     t.dataset.sky = String(period);
     t.innerHTML = `<div class="window" aria-hidden="true"><i class="sun"></i><i class="far"></i><i class="mid"></i><i class="poles"></i><i class="near"></i></div>
@@ -356,6 +362,7 @@ export class UI {
       <div class="pick" role="group" aria-label="Đồ họa"><span>Đồ họa<small>Tự động sẽ giảm hiệu ứng nếu máy chạy chậm</small></span><div>${([['auto', 'Tự động'], ['high', 'Đẹp nhất'], ['low', 'Nhẹ']] as [Graphics, string][]).map(([v, t]) => `<button class="opt" type="button" data-g="${v}" aria-pressed="${S.graphics === v}">${t}</button>`).join('')}</div></div>
       <h2 style="margin-top:28px;font-size:20px">Điều khiển</h2>
       <p>W A S D hoặc phím mũi tên để đi, Shift để chạy, Space để nhảy, E để tương tác, kéo chuột để xoay, lăn chuột để phóng to; phóng hết cỡ để nhìn qua mắt nhân vật. Trên điện thoại: kéo nửa trái màn hình để đi, nửa phải để xoay.</p>
+      <p>Phím tắt: V bản đồ tuyến, B sổ từ vựng, M con dấu, C sổ nắp cống${HAS_CITY ? ', N bản đồ thành phố khi đang ở Tokyo' : ''}, O cài đặt.</p>
       <button class="plain" type="button" id="btn-reset">Xóa tiến trình và chơi lại từ đầu</button>
       ${CREDITS}`);
     $('sheet').querySelectorAll<HTMLButtonElement>('.toggle').forEach((b) => b.addEventListener('click', () => {

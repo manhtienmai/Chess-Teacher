@@ -14,7 +14,8 @@ export async function run(ctx) {
   const base = json('baseline.json').regions, bad = [], notes = [];
   await Promise.all(OTHERS.map(async (id) => {
     const { page, errors, close } = await open(ctx.browser, ctx.url, id), b = base[id];
-    const r = await page.evaluate(async (spots) => { const { at, cells, missing } = kit.reach(); return { cells, missing, ids: Object.keys(at).sort(), load: await kit.load(spots, 4) }; }, b.load.map((l) => l.slice(0, 3)));
+    const r = await page.evaluate(async (spots) => { const { at, cells, missing } = kit.reach(), lids = new Set(game.world().spots.filter((s) => s.kind === 'cover').map((s) => s.id)); return { cells, missing, ids: Object.keys(at).filter((i) => !lids.has(i)).sort(), // nắp cống sưu tập thêm sau số nền này: ẩn đi khi đo để phần còn lại vẫn so chặt như cũ; `check:city` lo phần nắp cống
+       load: (game.world().lids.group.visible = false, await kit.load(spots, 4)) }; }, b.load.map((l) => l.slice(0, 3)));
     await close();
     if (JSON.stringify(r.cells) !== JSON.stringify(b.cells)) bad.push(`${id}: vùng đi được đổi từ ${JSON.stringify(b.cells)} thành ${JSON.stringify(r.cells)}`);
     if (r.ids.join() !== b.ids.join()) bad.push(`${id}: điểm tới được đã đổi; mất ${b.ids.filter((i) => !r.ids.includes(i)).join(', ') || 'không'}`);

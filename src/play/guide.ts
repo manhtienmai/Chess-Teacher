@@ -45,6 +45,10 @@ export class Guide {
   private tail: { x: number; z: number }[] | null = null;
   /** Đang bám lối trên bản đồ: tới gần đích thì dò lại cho sát. */
   private mapped = false;
+  /** Chỗ vừa bị vướng khi bám lối trên bản đồ, và đã thử vòng mấy lần ở đó: mỗi lần nhắm một điểm xa hơn trên lối. */
+  private snag = { x: Infinity, z: Infinity, tries: 0 };
+  /** Nơi hỏi bản đồ lần gần nhất: đi xa hơn thì bản đồ quanh đó đã tải thêm, nên hỏi lại khi bị vướng. */
+  private asked = { x: 0, z: 0 };
   constructor(private region: Region) {}
 
   private key(x: number, z: number) { return Math.round((x / CELL) * 4) * 65536 + Math.round((z / CELL) * 4); }
@@ -97,21 +101,29 @@ export class Guide {
   }
   private start(p: { x: number; z: number }) {
     const end = this.goal!, map = this.level === 0 && Math.hypot(end.x - p.x, end.z - p.z) > FAR ? this.region.wayTo(p, end) : null;
-    this.tail = null; this.mapped = false;
-    let goal: { x: number; z: number; r: number } = end;
+    this.tail = null; this.mapped = false; this.asked = { x: p.x, z: p.z };
     if (map && map.length > 6) {
       // Chia nhỏ lối trên bản đồ, tạm theo ngay; đồng thời dò quãng đầu từ chỗ đang đứng tới một điểm phía trước trên lối đó
       const line: { x: number; z: number }[] = []; for (let i = 1; i < map.length; i++) { const [a, b] = [map[i - 1], map[i]], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / CELL)); for (let k = 0; k < n; k++) line.push({ x: a[0] + ((b[0] - a[0]) * k) / n, z: a[1] + ((b[1] - a[1]) * k) / n }); }
-      const join = Math.min(line.length - 1, 14); this.tail = line.slice(join); goal = { ...line[join], r: 1.4 }; this.mapped = true; this.follow(line);
+      this.mapped = true; this.follow(line); this.join(p, 14); return;
     }
+    this.probe(p, end);
+  }
+  /** Dò kỹ quãng đầu từ chỗ đang đứng tới một điểm đứng được trên lối bản đồ, cách đây ít nhất `skip` nấc, rồi nối phần còn lại vào sau. */
+  private join(p: { x: number; z: number }, skip: number) {
+    const last = this.path.length - 1; let k = Math.min(last, Math.max(0, this.at) + skip); for (let i = k; i < Math.min(last, k + 16); i++) if (this.push(this.path[i].x, this.path[i].z) <= 0.06) { k = i; break; }
+    this.tail = this.path.slice(k); this.probe(p, { ...this.path[k], r: 1.4 });
+  }
+  private probe(p: { x: number; z: number }, goal: { x: number; z: number; r: number }) {
     const reach = Math.max(goal.r * 0.9, 1.3), side = (from: { x: number; z: number }[], to: { x: number; z: number }, r: number, back: boolean): Side => {
       const s: Side = { open: new Heap(), seen: new Map(), to, reach: r, back };
       for (const q of from) { const n: Node = { x: q.x, z: q.z, g: 0, f: Math.hypot(q.x - to.x, q.z - to.z), from: null, done: false }; s.open.push(n); s.seen.set(this.key(q.x, q.z), n); }
       return s;
     }, cell = (v: number) => Math.round(v / CELL) * CELL, near: { x: number; z: number }[] = [], n = Math.ceil(reach / CELL);
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const q = { x: cell(goal.x) + i * CELL, z: cell(goal.z) + j * CELL }; if (Math.hypot(q.x - goal.x, q.z - goal.z) < reach && this.push(q.x, q.z) <= 0.06) near.push(q); }
-    const here = { x: cell(p.x), z: cell(p.z) };
-    this.sides = [side([here], goal, reach, false), ...(near.length ? [side(near, here, CELL * 0.6, true)] : [])];
+    // Xuất phát từ mọi ô quanh chân mà bước tới được: ô gần nhất có khi lại nằm bên kia tường
+    const here = { x: cell(p.x), z: cell(p.z) }, feet: { x: number; z: number }[] = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const q = { x: here.x + i * CELL, z: here.z + j * CELL }; if (this.push(q.x, q.z) <= 0.06 && this.walkable(p, q) < 2) feet.push(q); }
+    this.sides = [side(feet.length ? feet : [here], goal, reach, false), ...(near.length ? [side(near, here, CELL * 0.6, true)] : [])];
     this.busy = true;
   }
   /** Mở thêm một nút. Trả về nút cuối khi đã nối được, `undefined` khi hết đường. */
@@ -140,7 +152,7 @@ export class Guide {
         if (end) { this.finish(end, s.back); return; }
         if (end === undefined) { this.sides = s.back ? this.sides.filter((q) => q !== s) : []; break; } // người chơi hết đường đi thì thôi hẳn
       }
-    if (!this.sides.length) { this.busy = false; if (this.tail) this.tail = null; else this.path = []; } // không có lối: theo lối trên bản đồ, hoặc đường chim bay
+    if (!this.sides.length) { this.busy = false; if (this.tail) { this.tail = null; this.at = -1; } else this.path = []; } // không có lối: theo lối trên bản đồ, hoặc đường chim bay
   }
   private finish(end: Node, back: boolean) {
     const list: Node[] = [];
@@ -173,6 +185,11 @@ export class Guide {
       const end = Math.min(this.path.length - 1, best + 9);
       let i = best;
       while (i < end && !this.walkable(p, this.path[i + 1])) i++;
+      // Lối bản đồ chỉ gần đúng, có quãng cắt qua góc nhà: không bước tới được thì dò vòng, mỗi lần nhắm một điểm xa hơn
+      if (this.mapped && !this.busy && i === best && (this.walkable(p, this.path[best]) === 2 || (bd < 0.8 && i < end && this.walkable(p, this.path[i + 1]) === 2))) {
+        const w = this.snag; if (Math.hypot(w.x - p.x, w.z - p.z) > 3) this.snag = { x: p.x, z: p.z, tries: 1 }; else w.tries++;
+        if (this.snag.tries < 7) { this.at = best; if (this.snag.tries === 1 && Math.hypot(this.asked.x - p.x, this.asked.z - p.z) > 40) this.start(p); else this.join(p, 8 + this.snag.tries * 8); if (!this.path.length) return null; best = Math.max(0, this.at); i = best; }
+      }
       if (i === best && bd < 0.8 && i < end) i++; // góc hẹp: đã đứng đúng ô thì cứ bước sang ô kế
       this.aim = this.path[i];
     }

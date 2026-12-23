@@ -10,7 +10,8 @@
     "build:single": "tsc --noEmit && vite build --mode single",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "check:tower": "node tools/tower/check.mjs"
+    "check:tower": "node tools/tower/check.mjs",
+    "check:city": "node tools/city/check.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

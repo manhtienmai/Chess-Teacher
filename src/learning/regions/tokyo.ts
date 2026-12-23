@@ -1,0 +1,19 @@
+import type { RegionContent, Word } from '../types';
+
+/** Từ của thành phố: mỗi từ gắn với một chỗ có thật (toạ độ trong `Tokyo.register`). */
+const words: Word[] = [
+  { id: 'tc-manhoru', ja: 'マンホール', romaji: 'manhōru', vi: 'nắp cống, hố ga', root: 'Từ mượn: manhole', ex: { ja: 'きれいな マンホールを {見|み}つけました。', romaji: 'Kirei na manhōru o mitsukemashita.', vi: 'Tôi tìm thấy một nắp cống đẹp.' }, note: 'Cái nắp gọi đầy đủ là マンホールの{蓋|ふた} (futa: cái nắp). Từ thập niên 1980, nhiều nơi ở Nhật vẽ hoa, lễ hội và phong cảnh quê mình lên nắp cống.' },
+  { id: 'tc-hashi', ja: '{橋|はし}', romaji: 'hashi', vi: 'cây cầu', root: 'Hán Việt: Kiều', ex: { ja: '{日本橋|にほんばし}は {古|ふる}い {橋|はし}です。', romaji: 'Nihonbashi wa furui hashi desu.', vi: 'Nihonbashi là một cây cầu cổ.' }, note: 'Cầu Nihonbashi là cột mốc 0 km của mọi quốc lộ Nhật Bản. Đứng sau tên riêng, はし thường đọc thành ばし.' },
+  { id: 'tc-eki', ja: '{東京駅|とうきょうえき}', romaji: 'Tōkyō-eki', vi: 'ga Tokyo', root: 'Hán Việt: Đông Kinh dịch', ex: { ja: '{東京駅|とうきょうえき}で {電車|でんしゃ}に {乗|の}ります。', romaji: 'Tōkyō-eki de densha ni norimasu.', vi: 'Tôi lên tàu ở ga Tokyo.' }, note: '駅 (dịch) vốn là trạm nghỉ và đổi ngựa trên đường cái ngày xưa.' },
+  { id: 'tc-hori', ja: 'お{堀|ほり}', romaji: 'ohori', vi: 'hào nước quanh thành', root: 'Hán Việt: Quật', ex: { ja: 'お{堀|ほり}の {水|みず}は {静|しず}かです。', romaji: 'Ohori no mizu wa shizuka desu.', vi: 'Nước hào phẳng lặng.' }, note: 'Hào này bao quanh thành Edo, nay là Hoàng cung.' },
+  { id: 'tc-kosaten', ja: '{交差点|こうさてん}', romaji: 'kōsaten', vi: 'ngã tư, giao lộ', root: 'Hán Việt: Giao sai điểm', ex: { ja: '{次|つぎ}の {交差点|こうさてん}を {右|みぎ}に {曲|ま}がってください。', romaji: 'Tsugi no kōsaten o migi ni magatte kudasai.', vi: 'Xin rẽ phải ở ngã tư tiếp theo.' }, note: 'Ở ngã tư Shibuya, đèn cho người đi bộ mọi hướng xanh cùng lúc.' },
+  { id: 'tc-kawa', ja: '{川|かわ}', romaji: 'kawa', vi: 'con sông', root: 'Hán Việt: Xuyên', ex: { ja: '{川|かわ}の {向|む}こうに {高|たか}い ビルが あります。', romaji: 'Kawa no mukō ni takai biru ga arimasu.', vi: 'Bên kia sông có tòa nhà cao.' }, note: 'Trong tên sông thường đọc là がわ: {隅田川|すみだがわ} (Sumida-gawa).' },
+  { id: 'tc-biru', ja: 'ビル', romaji: 'biru', vi: 'tòa nhà cao tầng', root: 'Từ mượn: building', ex: { ja: 'この ビルは {四十八階|よんじゅうはっかい}です。', romaji: 'Kono biru wa yonjūhakkai desu.', vi: 'Tòa nhà này có 48 tầng.' }, note: 'Đừng kéo dài thành ビール (bīru): đó là bia.' },
+  { id: 'tc-kosoku', ja: '{高速道路|こうそくどうろ}', romaji: 'kōsokudōro', vi: 'đường cao tốc', root: 'Hán Việt: Cao tốc đạo lộ', ex: { ja: '{高速道路|こうそくどうろ}の {下|した}を {歩|ある}きます。', romaji: 'Kōsokudōro no shita o arukimasu.', vi: 'Tôi đi bộ dưới đường cao tốc.' }, note: 'Phần lớn cao tốc nội đô dựng gấp trước Thế vận hội 1964, nhiều đoạn chạy ngay trên lòng sông.' },
+  { id: 'tc-denchu', ja: '{電柱|でんちゅう}', romaji: 'denchū', vi: 'cột điện', root: 'Hán Việt: Điện trụ', ex: { ja: '{電柱|でんちゅう}に {番地|ばんち}が {書|か}いてあります。', romaji: 'Denchū ni banchi ga kaite arimasu.', vi: 'Trên cột điện có ghi số khu đất.' }, note: 'Khi lạc đường, hãy tìm tấm biển nhỏ ghi địa chỉ trên cột điện.' },
+  { id: 'tc-ku', ja: '{区|く}', romaji: 'ku', vi: 'quận', root: 'Hán Việt: Khu', ex: { ja: '{東京|とうきょう}には {二十三|にじゅうさん}の {区|く}が あります。', romaji: 'Tōkyō ni wa nijūsan no ku ga arimasu.', vi: 'Tokyo có 23 quận.' }, note: 'Tòa thị chính cũ đặt ở Chiyoda; từ 1991 dời về Shinjuku.' },
+  { id: 'tc-roji', ja: '{路地|ろじ}', romaji: 'roji', vi: 'ngõ nhỏ', root: 'Hán Việt: Lộ địa', ex: { ja: '{静|しず}かな {路地|ろじ}を {散歩|さんぽ}します。', romaji: 'Shizuka na roji o sanpo shimasu.', vi: 'Tôi dạo bộ trong con ngõ yên tĩnh.' }, note: 'Khu Yanaka còn nhiều ngõ cổ vì thoát được cả động đất 1923 lẫn chiến tranh.' },
+  { id: 'tc-umi', ja: '{海|うみ}', romaji: 'umi', vi: 'biển', root: 'Hán Việt: Hải', ex: { ja: '{公園|こうえん}から {海|うみ}が {見|み}えます。', romaji: 'Kōen kara umi ga miemasu.', vi: 'Từ công viên nhìn thấy biển.' }, note: 'Phần lớn bờ vịnh Tokyo là đất lấn biển, bắt đầu từ thời Edo.' },
+];
+
+export const tokyo: RegionContent = { words, npcs: [] };

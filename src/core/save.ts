@@ -32,6 +32,10 @@ export interface SaveData {
   visited: RegionId[];
   /** Các điểm ngắm cảnh đã mở, dạng "vùng:mã". */
   views: string[];
+  /** Nắp cống đã lấy bản rập, theo thứ tự tìm được. */
+  covers: string[];
+  /** Chỗ đứng gần nhất trong thành phố Tokyo, để lần sau vào lại đúng đó. */
+  cityAt: [number, number] | null;
   settings: { romaji: boolean; furigana: boolean; voice: boolean; music: boolean; graphics: Graphics };
 }
 
@@ -50,6 +54,8 @@ export const fresh = (): SaveData => ({
   region: 'town',
   visited: [],
   views: [],
+  covers: [],
+  cityAt: null,
   settings: { romaji: true, furigana: true, voice: true, music: true, graphics: 'auto' },
 });
 

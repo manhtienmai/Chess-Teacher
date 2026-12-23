@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import type { Look } from '../characters/avatar';
 import { clamp } from '../core/math';
 import { DETAIL_LAYER } from '../render/quality';
+import { Lids } from '../covers/lids';
 import { Field, after } from './field';
-import { shared, type Collider, type Kit } from './kit';
+import { seeThrough, shared, type Collider, type Kit } from './kit';
 import { Petals } from './nature';
 import { Sky, type SkyOptions } from './sky';
 
 export interface Area { id: string; ja: string; kana: string; romaji: string; vi: string }
 
-export type SpotKind = 'word' | 'npc' | 'garden' | 'view' | 'gate' | 'ride' | 'travel';
+export type SpotKind = 'word' | 'npc' | 'garden' | 'view' | 'gate' | 'ride' | 'travel' | 'cover';
 export interface Spot {
   id: string;
   kind: SpotKind;
@@ -106,6 +107,8 @@ export abstract class Region {
   /** Tầng hiện tại của người chơi. */
   level = 0;
   readonly petals: Petals;
+  /** Nắp cống sưu tập nằm trên mặt đất của vùng. */
+  readonly lids = new Lids(this);
   protected colliders: Collider[] = [];
   protected posts: { x: number; z: number; r: number; level?: number }[] = [];
   /** Khối chỉ chặn camera: mái hiên, lồng đèn lớn, tàu đang đậu. */
@@ -143,6 +146,8 @@ export abstract class Region {
   inspect(_id: string): Cue | null { return null; }
   /** Hoạt cảnh riêng mỗi khung hình. */
   protected tick(_dt: number, _t: number, _focus: THREE.Vector3): void {}
+  /** Đợi dữ liệu quanh chỗ sắp đứng, cho vùng phải tải dần theo ô. Game gọi trước khi đặt người chơi xuống. */
+  async prepare(_at: Place): Promise<void> {}
   /** Gọi khi người chơi đổi tầng (lên đài quan sát chẳng hạn). */
   onLevel(_level: number): void {}
 
@@ -159,6 +164,8 @@ export abstract class Region {
   }
   protected gate(g: Gate, x: number, z: number, r = 2.4, level = 0) { this.gates.set(g.id, g); this.place({ id: g.id, kind: 'gate', x, z, r, level }, 1.9); }
   protected ride(g: Ride, x: number, z: number, r = 2.6) { this.rides.set(g.id, g); this.place({ id: g.id, kind: 'ride', x, z, r }, 1.9); }
+  /** Nắp cống sưu tập. Mã trùng với src/covers/data.ts. */
+  cover(id: string, x: number, z: number, yaw = 0, lift = 0) { const s: Spot = { id, kind: 'cover', x, y: this.height(x, z) + 0.9, z, r: 2.1 }; this.spots.push(s); this.lids.add(s, yaw, lift); }
   /** Ga tàu của vùng: nơi mở bản đồ tuyến. */
   protected stop(x: number, z: number, r = 3) { this.place({ id: 'travel', kind: 'travel', x, z, r }, 2); }
   private place(s: Omit<Spot, 'y'>, y: number) {
@@ -175,6 +182,15 @@ export abstract class Region {
     this.colliders.push(...k.colliders.map((c) => ({ ...c, level: c.level ?? level })));
     if (k.lamps.length) { this.glows(k.lamps); this.slim.push(...k.lamps.map((l) => ({ x: l.p.x, z: l.p.z, r: 0.2, level }))); }
     return g;
+  }
+  /** Như `addKit` nhưng gốc của bộ dựng hình nằm ở (x, y, z), và gỡ ra được: cho khu dựng dần theo bước chân. Trả về hàm gỡ. */
+  protected mount(k: Kit, x: number, y: number, z: number, posts: { x: number; z: number; r: number }[] = []): () => void {
+    const g = k.finish(), walls = k.colliders.map((c) => ({ ...c, x0: c.x0 + x, x1: c.x1 + x, z0: c.z0 + z, z1: c.z1 + z, h: c.h + y })), lamps = k.lamps.map((l) => ({ p: l.p.clone().add(new THREE.Vector3(x, y, z)), r: l.r })), slim = lamps.map((l) => ({ x: l.p.x, z: l.p.z, r: 0.2 })), round = posts.map((p) => ({ x: p.x + x, z: p.z + z, r: p.r }));
+    g.position.set(x, y, z); this.scene.add(g); seeThrough(g); this.colliders.push(...walls); this.posts.push(...round); this.slim.push(...slim); const halo = lamps.length ? this.glows(lamps) : null;
+    return () => {
+      this.colliders = this.colliders.filter((c) => !walls.includes(c)); this.posts = this.posts.filter((p) => !round.includes(p)); this.slim = this.slim.filter((p) => !slim.includes(p)); g.removeFromParent(); if (halo) { halo.removeFromParent(); halo.geometry.dispose(); (halo.material as THREE.Material).dispose(); }
+      g.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const q of m.material ? [m.material].flat() : []) if (!q.userData.shared) { (q as THREE.MeshLambertMaterial).map?.dispose(); q.dispose(); } });
+    };
   }
   /**
    * Khối mà camera không được chui vào nhưng người vẫn đi qua được: lồng đèn treo, mái hiên, dù, mái đình.
@@ -214,16 +230,17 @@ export abstract class Region {
   /** Đốm hoa sáng báo hiệu từ chưa khám phá. */
   setUndiscovered(ids: string[]) {
     if (this.sparkles) { this.scene.remove(this.sparkles); this.sparkles.geometry.dispose(); (this.sparkles.material as THREE.Material).dispose(); this.sparkles = null; }
-    const list = this.spots.filter((s) => s.kind === 'word' && ids.includes(s.id));
-    if (!list.length) return;
+    const list = this.spots.filter((s) => (s.kind === 'word' || s.kind === 'cover') && ids.includes(s.id));
+    this.marked = list; if (!list.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap((s) => [s.x, s.y + 0.25, s.z]), 3));
+    g.setAttribute('aLid', new THREE.Float32BufferAttribute(list.map((s) => Number(s.kind === 'cover')), 1)); // nắp cống: hoa xanh lam, từ vựng: hoa hồng
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uTime: shared.time, uScale: shared.pointScale },
-      vertexShader: 'uniform float uTime,uScale; varying float vP; varying float vF; void main(){ vec3 p=position; vP=position.x*3.+position.z; p.y+=sin(uTime*2.+vP)*.1; vec4 v=modelViewMatrix*vec4(p,1.); vF=smoothstep(75.,45.,-v.z); gl_PointSize=clamp(uScale*.34/-v.z,uScale*.008,uScale*.066); gl_Position=projectionMatrix*v; }',
-      fragmentShader: `uniform float uTime; varying float vP,vF; void main(){ vec2 p=gl_PointCoord*2.-1.; float a=atan(p.y,p.x)+uTime*.5, r=length(p);
-        float petal=.5+.32*abs(cos(a*2.5)); float s=smoothstep(petal+.06,petal-.02,r)*vF; float core=smoothstep(.2,.14,r); if(s<.05) discard;
-        gl_FragColor=vec4(mix(vec3(1.,.45,.58),vec3(1.,.93,.6),core),s);
+      vertexShader: 'attribute float aLid; varying float vL; uniform float uTime,uScale; varying float vP; varying float vF; void main(){ vec3 p=position; vL=aLid; vP=mod(position.x*3.+position.z,6.2832); p.y+=sin(uTime*2.+vP)*.1; vec4 v=modelViewMatrix*vec4(p,1.); vF=smoothstep(75.,45.,-v.z); gl_PointSize=clamp(uScale*.34/-v.z,uScale*.008,uScale*.066); gl_Position=projectionMatrix*v; }',
+      fragmentShader: `uniform float uTime; varying float vP,vF,vL; void main(){ vec2 p=gl_PointCoord*2.-1.; float a=atan(p.y,p.x)+uTime*.5, r=length(p);
+        float petal=.5+.32*abs(cos(a*mix(2.5,4.,vL))); float s=smoothstep(petal+.06,petal-.02,r)*vF; float core=smoothstep(.2,.14,r); if(s<.05) discard;
+        gl_FragColor=vec4(mix(mix(vec3(1.,.45,.58),vec3(.24,.72,.95),vL),vec3(1.,.93,.6),core),s);
         #include <colorspace_fragment>
         }`,
     });
@@ -237,6 +254,10 @@ export abstract class Region {
   /** Ẩn các dấu hiệu trò chơi khi đang ngắm cảnh. */
   setMarkers(on: boolean) { this.markers = on; if (this.sparkles) this.sparkles.visible = on; }
   private markers = true;
+  private marked: Spot[] = [];
+  private pulse = 0;
+  /** Địa hình tải dần theo ô nên độ cao của điểm tương tác có thể đổi: dời đốm hoa theo. */
+  private reseat() { const a = this.sparkles?.geometry.attributes.position as THREE.BufferAttribute | undefined; if (!a) return; let moved = false; this.marked.forEach((s, i) => { if (Math.abs(a.getY(i) - s.y - 0.25) > 0.01) { a.setY(i, s.y + 0.25); moved = true; } }); if (moved) a.needsUpdate = true; }
 
   /** Đẩy vị trí mới ra khỏi vật cản. `from` là vị trí trước đó. */
   resolve(from: { x: number; z: number }, to: { x: number; z: number }) {
@@ -409,6 +430,7 @@ export abstract class Region {
     shared.time.value += dt;
     this.sky.update(dt, focus, eye);
     this.petals.update(eye.distanceTo(player) < 25 ? player : eye, this.petalRain(player));
+    this.lids.update(player); if (this.pulse++ % 30 === 0) this.reseat();
     this.tick(dt, shared.time.value, player);
   }
 

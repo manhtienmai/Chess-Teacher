@@ -1,0 +1,3 @@
+# Dữ liệu nhị phân: không bao giờ đổi xuống dòng, kể cả tệp chỉ vài chục byte.
+*.bin binary
+*.png binary

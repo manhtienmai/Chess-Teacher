@@ -1,0 +1,29 @@
+Sakura Machi: dữ liệu thành phố Tokyo (thư mục tokyo/)
+=====================================================
+
+Các tệp trong thư mục này rút ra từ dữ liệu mở và được phân phối theo giấy phép
+Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+Mã nguồn của trò chơi không thuộc giấy phép này.
+
+This directory is a derivative database made available under the Open Database License (ODbL) 1.0.
+
+Nguồn / Sources
+---------------
+- Đường, sông, ga, công viên, đường sắt, các tháp xây sau năm 2020:
+  (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright
+  Tải qua OpenFreeMap (https://openfreemap.org/), lược đồ (c) OpenMapTiles (https://www.openmaptiles.org/).
+- Ranh giới 23 quận: (c) OpenStreetMap contributors (Nominatim).
+- Móng và chiều cao nhà:
+  出典：国土交通省「3D都市モデル（Project PLATEAU）東京都23区（2020年度）」を加工して作成
+  https://www.mlit.go.jp/plateau/
+  Ô vector do indigo-lab dựng: https://github.com/indigo-lab/plateau-tokyo23ku-building-mvt-2020
+- Độ cao mặt đất:
+  出典：国土地理院「地理院タイル（標高タイル（基盤地図情報数値標高モデル））」を加工して作成
+  https://maps.gsi.go.jp/development/ichiran.html
+- Cách đọc tên khu phố: 日本郵便「郵便番号データ」を加工して作成
+  https://www.post.japanpost.jp/zipcode/download.html
+
+Định dạng / Format
+------------------
+Mỗi tệp t/<i>_<j>.bin là một ô 1 km, nén gzip. Gốc toạ độ là cột mốc 0 km 日本国道路元標 trên cầu Nihonbashi
+(35.684068 N, 139.774503 E), +X đông, -Z bắc, đơn vị mét. Mô tả đầy đủ: docs/specs/thanh-pho-tokyo.md trong mã nguồn.

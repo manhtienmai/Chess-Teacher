@@ -83,6 +83,8 @@ export class Sky {
   snap(p: number) { this.time = this.blend = p + 0.05; this.jump = false; }
   private jump = false;
   private blend = this.time;
+  /** Đang pha giữa buổi `a` và `b` theo tỉ lệ `f`: cho những gì đã tính sẵn riêng từng buổi (bóng nắng của thành phố). */
+  readonly phase = { a: 0, b: 1, f: 0 };
 
   /** Uniform màu trời, dùng được cho mọi ShaderMaterial muốn hoà vào cảnh. */
   uniforms() {
@@ -219,6 +221,7 @@ export class Sky {
 
     const i = Math.floor(this.blend) % 4, f = smooth(0.72, 1, this.blend - Math.floor(this.blend));
     const A = this.moods[i], B = this.moods[(i + 1) % 4], c = this.colors;
+    this.phase.a = i; this.phase.b = (i + 1) % 4; this.phase.f = f;
     const mix = (out: THREE.Color, k: 'top' | 'mid' | 'low' | 'sun' | 'hill') => out.set(A[k]).lerp(new THREE.Color(B[k]), f);
     mix(c.top, 'top'); mix(c.mid, 'mid'); mix(c.low, 'low'); mix(c.sun, 'sun'); mix(c.hill, 'hill');
     const n = (k: 'sunPower' | 'ambPower' | 'night' | 'glow' | 'cloud') => A[k] + (B[k] - A[k]) * f;

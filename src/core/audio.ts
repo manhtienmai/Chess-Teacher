@@ -156,6 +156,8 @@ export class Sound {
   good() { this.tone(784, 0.16, 0.14, 'triangle'); this.tone(1175, 0.3, 0.14, 'triangle', 0.09); }
   bad() { this.tone(220, 0.22, 0.13, 'triangle', 0, 0.82); }
   tap() { this.tone(620, 0.07, 0.06, 'triangle'); }
+  /** Nùi vải xoa trên giấy. */
+  rub() { this.noise(0.11, 0.07, 1900 + Math.random() * 900); }
   stamp() { this.noise(0.16, 0.9, 500); this.tone(95, 0.22, 0.4, 'sine', 0, 0.6); }
   bell() { for (const [m, v] of [[1, 0.2], [2.76, 0.12], [5.4, 0.07], [8.9, 0.04]]) { this.tone(660 * m, 1.8 / m + 0.3, v); this.tone(655 * m, 1.6 / m + 0.3, v * 0.7, 'sine', 0.24); } }
   /** Đại hồng chung: tiếng trầm ngân dài. */

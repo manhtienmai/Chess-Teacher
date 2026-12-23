@@ -278,8 +278,52 @@ ol.line .primary { flex: none; min-width: 74px; } ol.line em { flex: none; font-
 .big-stamp i { width: min(46vw, 270px); aspect-ratio: 1; border-radius: 50%; border: 14px double var(--shu); color: var(--shu); background: rgb(255 255 255 / .93); font: 400 min(24vw, 140px)/1 var(--display); display: grid; place-items: center; animation: press 1.7s both; }
 @keyframes press { 0% { transform: scale(2.4) rotate(6deg); opacity: 0; } 14% { transform: scale(.95) rotate(-9deg); opacity: 1; } 20%, 82% { transform: scale(1) rotate(-9deg); opacity: 1; } 100% { transform: scale(1) rotate(-9deg); opacity: 0; } }
 
+/* ——— Nắp cống: thẻ, bản rập, sổ ——— */
+#card.lid { width: min(880px, calc(100vw - 32px)); }
+#card.lid .scroll { grid-template-columns: 330px minmax(0, 1fr); align-items: start; gap: 6px 28px; }
+.plate { position: relative; aspect-ratio: 1; }
+.plate canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
+.plate [data-face] { background: #4a4e55; box-shadow: 0 0 0 9px #b9b6ad, 0 14px 26px rgb(26 33 66 / .28); transform: scale(.94); }
+.plate [data-face].in { background: none; }
+.plate [data-paper] { touch-action: none; cursor: grab; transform: scale(.94); }
+.plate [data-paper]:active { cursor: grabbing; } .plate [data-paper].lay { animation: lay .35s; }
+@keyframes lay { from { transform: scale(1.06) rotate(-5deg); opacity: 0; } }
+.seal { position: absolute; right: 1%; bottom: 3%; width: 62px; height: 62px; border-radius: 12px; background: var(--shu); color: #fff; font: 400 34px/1 var(--display); display: grid; place-items: center; transform: rotate(-8deg); box-shadow: inset 0 0 0 3px var(--shu), inset 0 0 0 5px rgb(255 255 255 / .75); pointer-events: none; }
+#card .seal { animation: seal .3s; } @keyframes seal { from { transform: scale(2) rotate(8deg); opacity: 0; } }
+.lid .info h2, .one h2 { margin: 8px 0 0; font: 800 32px/1.55 var(--body); padding-right: 40px; }
+.lid .info p, .one .info p { margin: 0; } .lid .info .vi, .one .info .vi { font-weight: 800; font-size: 18px; }
+.one .root { display: inline-block; background: var(--sakura); border-radius: 7px; font-weight: 700; padding: 2px 10px; margin: 6px 0 0; font-size: 15px; }
+.info .story { margin: 10px 0 0 !important; } .info .mon { margin: 8px 0 0 !important; color: var(--soft); } .info .mon b { color: var(--ink); } .info .mon .romaji { display: inline; } body.no-romaji .info .mon .romaji { display: none; }
+.info .spot { margin: 10px 0 0 !important; font-weight: 700; color: var(--soft); }
+.tag { display: inline-block; font-weight: 700; font-size: 13px; color: var(--soft); } .tag.real { color: var(--good); }
+#card.lid .next { margin-top: 8px; } .grow { display: inline-block; vertical-align: middle; width: 120px; height: 9px; margin-left: 10px; border-radius: 5px; background: var(--line); overflow: hidden; } .grow i { display: block; height: 100%; width: 0; background: var(--good); }
+.sheet.wide { width: min(940px, 100vw); }
+.lids > p { margin: 0 0 16px; color: var(--soft); font-weight: 700; max-width: 64ch; } .pages { display: flex; gap: 8px; margin-bottom: 6px; } .pages .opt { min-height: 42px; }
+.ward h3 { display: flex; align-items: baseline; gap: 8px; border-top: 2px solid var(--line); padding-top: 14px; } .ward h3 span { font-size: 21px; line-height: 1.6; } .ward h3 small { color: var(--soft); } .ward h3 em { margin-left: auto; font-style: normal; color: var(--soft); font-size: 15px; } .ward.full h3 em { color: var(--good); } .ward.full h3 em::before { content: "Đủ bộ "; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 14px 12px; }
+.shelf button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 8px 4px; border-radius: 12px; text-align: center; line-height: 1.35; } .shelf button:hover { background: var(--tint); }
+.shelf canvas { width: 104px; height: 104px; border-radius: 50%; background: #d8dce6; margin-bottom: 4px; } .shelf canvas.in, .mons canvas.in, .lidrow canvas.in { background: none; } .shelf button:not(.got) canvas { opacity: .5; }
+.shelf b { font-size: 16px; line-height: 1.7; } .shelf span { font-size: 13px; font-weight: 500; color: var(--soft); } .shelf .got span { color: var(--ink); } .shelf .pin { box-shadow: inset 0 0 0 3px var(--shu); }
+.one { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 30px; margin-top: 18px; align-items: start; } .one .go { margin-top: 18px; } .one .go .primary { flex: none; } .one .go .opt { min-height: 44px; }
+.mons { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 22px 26px; margin-top: 18px; }
+.mons article { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 16px; align-items: start; } .mons canvas { width: 128px; height: 128px; border-radius: 50%; background: #d8dce6; } .mons article:not(.got) canvas { opacity: .55; }
+.mons h3 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 21px; line-height: 1.6; } .mons h3 .speak { width: 36px; height: 36px; } .mons p { margin: 0; font-size: 15px; } .mons small { color: var(--soft); font-weight: 700; } .mons .got small { color: var(--good); }
+
+/* ——— Bản đồ thành phố ——— */
+.sheet.atlas-sheet { width: 100vw; padding: 0; overflow: hidden; } .atlas-sheet > .close { position: absolute; float: none; right: calc(14px + var(--r)); top: calc(14px + var(--t)); margin: 0; box-shadow: var(--shadow); }
+.atlas { display: grid; grid-template-columns: 330px minmax(0, 1fr); height: 100%; } .atlas aside { padding: calc(20px + var(--t)) 20px calc(20px + var(--b)) calc(22px + var(--l)); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
+.atlas h2 { margin: 0; } .atlas h2 span { display: block; } .atlas p { margin: 0; } .atlas .find { font-weight: 700; display: grid; gap: 4px; } .atlas .find input { height: 46px; border-radius: 10px; border: 2px solid var(--line); padding: 0 12px; font-weight: 700; background: #fff; -webkit-user-select: text; user-select: text; } .atlas .find input:focus { border-color: var(--ink); outline: none; }
+.hits { display: grid; } .hits button { text-align: left; padding: 9px 10px; border-radius: 8px; font-weight: 500; } .hits button:hover, .hits button:focus-visible { background: var(--tint); } .hits b { font-size: 18px; margin-right: 6px; }
+.sel { display: grid; gap: 12px; } .sel .ekimei { box-shadow: none; border: 2px solid var(--line); } .sel .hint { color: var(--soft); font-weight: 700; } .atlas [data-line] { margin-top: auto; }
+.key { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-weight: 700; } .key li { display: flex; align-items: center; gap: 10px; } .key i { width: 16px; height: 16px; border-radius: 50%; flex: none; } .key .st { border: 3px solid var(--ink); } .key .lid0 { border: 4px solid #2b86b8; } .key .lid1 { background: #2b86b8; } .key .star { border-radius: 0; background: var(--gold); clip-path: polygon(50% 0, 63% 35%, 100% 36%, 71% 59%, 81% 96%, 50% 75%, 19% 96%, 29% 59%, 0 36%, 37% 35%); }  .key .gem { width: 13px; height: 13px; margin: 0 1.5px; border-radius: 0; background: var(--gold); transform: rotate(45deg); }
+.lidrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: center; } .lidrow canvas { width: 96px; height: 96px; border-radius: 50%; background: #d8dce6; } .lidrow b { font-size: 21px; line-height: 1.6; }
+.paper { position: relative; overflow: hidden; } .paper canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; } .paper canvas:active { cursor: grabbing; } .paper canvas:focus-visible { outline-offset: -4px; }
+.zoom { position: absolute; right: calc(14px + var(--r)); bottom: calc(18px + var(--b)); display: grid; gap: 8px; } .zoom button { width: 48px; height: 48px; border-radius: 10px; background: var(--paper); box-shadow: var(--shadow); font: 800 22px/1 var(--body); } .zoom button:hover { background: #fff3f6; }
+
 /* ——— Màn hình nhỏ ——— */
 @media (max-width: 760px) {
+  #card.lid .scroll { grid-template-columns: minmax(0, 1fr); } #card.lid { max-height: calc(100dvh - 20px); overflow-y: auto; } .lid .plate { width: min(300px, 74vw); margin: 0 auto; } .one, .mons { grid-template-columns: minmax(0, 1fr); } .shelf { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+  .atlas { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .atlas aside { grid-row: 2; padding-top: 14px; max-height: 44dvh; } .atlas .paper { grid-row: 1; height: 56dvh; } .atlas h2 { display: none; }
   #title { align-content: end; padding: calc(12px + var(--t)) 12px calc(12px + var(--b)); gap: 10px; }
   #title h1 { position: absolute; left: 18px; top: calc(18px + var(--t)); }
   #creator { width: 100%; padding: 14px; gap: 9px; } #creator p { margin: -14px -14px 2px; padding: 8px 14px 16px; font-size: 14px; } #creator p b { font-size: 17px; }

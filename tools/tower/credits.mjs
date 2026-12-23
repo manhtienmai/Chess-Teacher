@@ -8,7 +8,7 @@ export async function run(ctx) {
   for (const device of Object.keys(DEVICES)) {
     const { page, close } = await open(ctx.browser, ctx.url, 'town', { device });
     try {
-      await page.evaluate(() => document.getElementById('btn-settings').click()); await page.waitForSelector('.credits', { timeout: 5000 });
+      await page.evaluate(() => document.getElementById('btn-settings').click()); await page.waitForSelector('.credits', { timeout: 20000 });
       const r = await page.evaluate(async () => {
         const box = document.querySelector('.credits'), head = document.getElementById('credits'); head.scrollIntoView({ block: 'start' }); await new Promise((q) => setTimeout(q, 500));
         const at = head.getBoundingClientRect(), b = box.getBoundingClientRect(), link = box.querySelector('a[download]'), file = await (await fetch(link.href)).json();

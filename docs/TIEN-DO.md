@@ -1,6 +1,6 @@
 # Tiến độ Sakura Machi
 
-Cập nhật: 23/12/2026, sau khi dựng lại khu quanh Tháp Tokyo theo bản đồ thật.
+Cập nhật: 23/12/2026, sau khi dựng thô cả thành phố Tokyo và thêm bộ sưu tập nắp cống.
 
 ## Mở game
 
@@ -25,7 +25,16 @@ npm run dev        # rồi mở http://localhost:5173
 | Chùa Sakura | 14 | 3 | 7 | Hội hoa, thềm đá, vườn đá, tháp năm tầng cùng núi Phú Sĩ |
 | Tháp Tokyo | 16 | 2 | 13 | Phố, chùa Zōjō-ji, công viên Shiba, khe Momiji theo bản đồ thật tỉ lệ 1:1; tháp theo số đo thật, đài hai tầng 145 m và 150 m có ô kính sàn |
 | Tokyo Skytree | 15 | 2 | 7 | Kaminarimon, Nakamise, thuyền đèn, đài 350 m, hành lang kính 450 m |
-| **Tổng** | **87** | **13** | **35** | 8 con dấu, 4 buổi trong ngày |
+| Thành phố Tokyo | 12 | 0 | 0 | 23 quận tỉ lệ 1:1, 499 ga, 128 nắp cống |
+| **Tổng** | **99** | **13** | **35** | 8 con dấu, 138 nắp cống, 4 buổi trong ngày |
+
+### Thành phố Tokyo và nắp cống
+
+- Cả 23 quận (627 km²) đúng tỉ lệ: gần 2 triệu nhà, đường, sông, cầu, cao tốc và đường sắt trên cao, cây, đèn. Dữ liệu 30 MB, chỉ tải ô quanh người chơi. Đây là **bản thô**: vị trí, móng và chiều cao là thật, còn mặt tiền do máy đoán.
+- Bản đồ 23 quận (phím `N`): kéo, phóng, bấm ga để tới.
+- Khung làm đẹp từng khu (`districts/`), khu mẫu là cầu Nihonbashi.
+- 128 nắp cống trong 23 quận, 92 nắp ở đúng địa chỉ có nắp cống thiết kế ngoài đời, thêm 10 nắp ở năm vùng khác. 16 hoa văn truyền thống. Sổ sưu tập (phím `C`), lấy bản rập, thưởng theo quận và theo hoa văn.
+- Số đo, nguồn, định dạng dữ liệu: `docs/specs/thanh-pho-tokyo.md`. Việc làm tiếp từng khu: `docs/plans/thanh-pho-tokyo.md`.
 
 ### Khu quanh Tháp Tokyo
 
@@ -39,13 +48,22 @@ npm run dev        # rồi mở http://localhost:5173
 ### Tính năng
 
 - Tạo nhân vật, đi lại, trò chuyện, thẻ từ có furigana, romaji và âm Hán Việt, ôn tập, con dấu, trang trí vườn.
-- Đi tàu giữa năm ga, hai chuyến thuyền, thang máy lên đài quan sát, phim giới thiệu mỗi vùng.
+- Đi tàu giữa sáu ga, hai chuyến thuyền, thang máy lên đài quan sát, phim giới thiệu mỗi vùng.
 - Điểm ngắm cảnh có khung hình dựng sẵn, chụp thành bưu ảnh ngang hoặc dọc.
 - Mũi tên chỉ đường dẫn theo lối đi thật, biết chỉ tới thuyền và thang máy.
 - Camera lách cột đèn, chui dưới mái hiên, và làm mờ vật cản để luôn thấy nhân vật.
 - Ba mức đồ họa; điện thoại dùng được khi cầm dọc và cầm ngang.
 
 ### Đã kiểm tra
+
+Thành phố Tokyo và nắp cống, ngày 23/12/2026, bằng `npm run check:city` trên Chrome của máy đang phát triển:
+
+- 979 ô 1 km, 1 977 552 nhà; chiều cao bảy tòa đã biết đều đúng; sai số tỉ lệ dưới 0,001%.
+- 736 lượt đi thử quanh ga lớn nhất của 23 quận không xuyên nhà, không rơi xuống nước; đi theo mũi tên 15 chặng, cộng 10,1 km.
+- Xuống tàu được ở cả 499 ga.
+- Tốc độ trên máy đang phát triển (đồ họa tích hợp AMD Radeon, cửa sổ 1440×900): 27 tới 53 hình một giây, chậm nhất ở Nihonbashi và Asakusa.
+- Cả 138 nắp cống đi bộ tới được. Lấy bản rập, thưởng, tải lại trang, mở tệp lưu cũ đều chạy.
+- Nặng nhất: máy tính 1,62 triệu tam giác (Akihabara), điện thoại cầm ngang 880 nghìn (Nihonbashi).
 
 Khu Tháp Tokyo mới, ngày 23/12/2026, bằng `npm run check:tower` trên Chrome của máy đang phát triển:
 

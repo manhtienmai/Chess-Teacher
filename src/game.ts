@@ -3,6 +3,7 @@ import { Avatar, type HairStyle, type Look, type Outfit } from './characters/ava
 import { Sound } from './core/audio';
 import { Input } from './core/input';
 import { clamp, damp, lerp, turn } from './core/math';
+import { ALL, WARDS, coverById, type Cover } from './covers/data';
 import { STAMPS, TOWN_STAMPS, load, loadAlbum, store, storeAlbum, wipe, type SaveData } from './core/save';
 import { CONTENT, WORDS, npcById, wordById } from './learning/content';
 import { plain, ruby } from './learning/japanese';
@@ -11,12 +12,15 @@ import { CameraRig } from './play/camera';
 import { Guide } from './play/guide';
 import { Post } from './render/post';
 import { DETAIL_LAYER, quality } from './render/quality';
+import { cityMap, type MapPick } from './ui/city-map';
+import { coverBook, coverCard, type Taken } from './ui/covers';
 import { $, Left, UI } from './ui/ui';
 import { DECOR, Garden, decorById, type DecorItem } from './world/garden';
 import { FONT, seeThrough, shared } from './world/kit';
 import type { Place, Region, Ride, Spot, Viewpoint } from './world/region';
 import { LINE, regionById, type RegionId } from './world/regions';
 import type Town from './world/regions/town';
+import type Tokyo from './world/regions/tokyo';
 import { GARDEN } from './world/regions/town-layout';
 import { inRect } from './world/nature';
 import { PERIODS } from './world/sky';
@@ -30,6 +34,8 @@ const CHOICES = {
   outfit: [['yukata', 'Yukata'], ['hakama', 'Hakama'], ['hoodie', 'Hoodie']] as [Outfit, string][],
 };
 
+/** Một ga xuống tàu trong thành phố. */
+type Stop = { ja: string; kana: string; romaji: string; x: number; z: number };
 type Mode = 'title' | 'play' | 'talk' | 'card' | 'sheet' | 'trip' | 'film' | 'view' | 'ride';
 /** Tải trước phông cho chữ trên biển hiệu của một vùng, chờ tối đa 2,5 giây. */
 const glyphs = (text = '') => text ? Promise.race([Promise.allSettled([`48px ${FONT.display}`, `700 32px ${FONT.body}`].map((f) => document.fonts.load(f, text))), wait(2500)]) : null;
@@ -98,6 +104,8 @@ export class Game {
   }
 
   // ——— Vòng lặp ———
+  /** Ngừng vẽ khi màn hình tàu đang che kín: vẽ lúc này sẽ bắt máy biên dịch shader lần lượt thay vì song song. */
+  private hold = false;
   run() {
     this.last = performance.now();
     this.renderer.setAnimationLoop((now) => {
@@ -105,7 +113,7 @@ export class Game {
       this.adapt(raw);
       this.last = now;
       this.update(Math.min(0.05, raw));
-      if (this.debug.draw) this.draw();
+      if (this.debug.draw && !this.hold) this.draw();
     });
   }
 
@@ -211,7 +219,7 @@ export class Game {
 
   // ——— Vùng đất ———
   /** Dỡ vùng cũ, dựng vùng mới và đặt người chơi vào ga. */
-  private async enter(id: RegionId, stage?: new (lite: boolean) => Region) {
+  private async enter(id: RegionId, stage?: new (lite: boolean) => Region, at?: { x: number; z: number }) {
     const Build = stage ?? (await regionById[id].load()).default;
     await glyphs(regionById[id].glyphs);
     this.region?.scene.remove(this.player.root);
@@ -239,14 +247,31 @@ export class Game {
       w.spots.push({ id: c.id, kind: 'npc', x: c.x, z: c.z, y: p.y + 1.95 * (c.look.scale ?? 1), r: 2.9, level: c.level });
       this.npcs.set(c.id, { spec, av, pos: p, face: c.face, level: c.level ?? 0 });
     }
+    await this.lay(id, w);
     w.sky.snap(w.arrival);
     this.guide = new Guide(w);
-    this.place(w.spawn);
+    const spot = at && id === 'tokyo' ? await this.footing(w as Tokyo, at) : null;
+    if (!spot) await w.prepare(w.spawn);
+    this.place(spot ?? w.spawn);
     this.areaId = '';
     this.near = null;
     this.sound.ambience(w.ambience);
     w.play = (cue, delay = 0) => { if (delay) setTimeout(() => { if (this.region === w) this.sound.cue(cue); }, delay * 1000); else this.sound.cue(cue); };
     this.markWords();
+  }
+
+  /** Đặt nắp cống sưu tập của một vùng xuống mặt đất. */
+  private async lay(id: RegionId, w: Region) {
+    if (id === 'tokyo') { for (const [k, [x, z, yaw]] of Object.entries(await this.places())) if (coverById[k]) w.cover(k, x, z, yaw); }
+    else for (const v of ALL) if (v.at?.region === id) w.cover(v.id, v.at.x, v.at.z, v.at.yaw, v.at.lift);
+  }
+
+  /** Chỗ đứng được trên vỉa hè gần một điểm của thành phố nhất. Tải dữ liệu quanh đó trước. */
+  private async footing(w: Tokyo, at: { x: number; z: number }): Promise<Place | null> {
+    await w.prepare({ ...at, yaw: 0 });
+    const p = w.settle(at.x, at.z, 90) ?? w.settle(at.x, at.z, 220);
+    if (p) await w.prepare(p);
+    return p;
   }
 
   private place(p: Place) {
@@ -259,32 +284,57 @@ export class Game {
     this.rig.cut();
   }
 
-  private async travel(id: RegionId) {
+  /** Đi tàu sang vùng khác. `stop`: ga xuống trong thành phố Tokyo. */
+  private async travel(id: RegionId, stop?: Stop) {
     if (!['play', 'sheet'].includes(this.mode) || id === this.here) return;
     const to = regionById[id], t0 = performance.now(), period = this.region.sky.period;
     this.setMode('trip');
-    this.ui.trip(to, period);
+    this.ui.trip(stop ? { ...stop, vi: stop.romaji } : to, period);
     this.sound.rail(4.2);
     to.load().catch(() => {}); // tải mã và chữ trong lúc đoàn tàu chạy; lỗi mạng thì `enter` báo bên dưới
     void glyphs(to.glyphs);
     await wait(500); // để màn hình tàu kịp hiện trước khi máy bận dựng cảnh
+    this.hold = true;
     try {
-      await this.enter(id);
+      await this.enter(id, undefined, stop);
     } catch (e) { // mất mạng, hoặc trang đã cũ so với bản mới trên máy chủ
       console.error(e);
+      this.hold = false;
       this.ui.arrive();
       this.setMode('play');
       this.ui.toast('Không tải được ga này. Hãy kiểm tra mạng rồi thử lại, hoặc tải lại trang.', 6000);
       return;
     }
     this.data.region = id;
+    this.data.cityAt = stop ? [stop.x, stop.z] : null;
     if (!this.data.visited.includes(id)) this.data.visited.push(id);
     this.save();
     if (quality.post) await this.post.warm(this.region.scene, this.rig.camera);
+    this.hold = false;
     await wait(Math.max(200, 4400 - (performance.now() - t0)));
     this.ui.arrive();
     this.refresh();
     if (!this.data.flags[`film:${id}`] && this.region.intro.length > 1) this.startFilm(); else this.setMode('play');
+  }
+
+  /** Đi tàu giữa hai ga trong thành phố: vẫn ở vùng `tokyo`, chỉ đổi chỗ đứng. */
+  private async hop(stop: Stop) {
+    if (this.here !== 'tokyo') return this.travel('tokyo', stop);
+    if (!['play', 'sheet'].includes(this.mode)) return;
+    const w = this.region as Tokyo, t0 = performance.now();
+    this.setMode('trip');
+    this.ui.trip({ ...stop, vi: stop.romaji }, w.sky.period);
+    this.sound.rail(3);
+    await wait(420);
+    this.hold = true;
+    let p: Place | null = null;
+    try { p = await this.footing(w, stop); } catch (e) { console.error(e); }
+    if (p) { this.place(p); this.data.cityAt = [p.x, p.z]; this.areaId = ''; this.guide = new Guide(w); this.save(); w.update(0.016, this.pos, this.pos, this.rig.position); if (quality.post) await this.post.warm(w.scene, this.rig.camera); }
+    else { await w.prepare({ x: this.pos.x, z: this.pos.z, yaw: 0 }).catch(() => {}); this.ui.toast('Không tải được khu quanh ga này. Hãy kiểm tra mạng rồi thử lại.', 5000); }
+    this.hold = false;
+    await wait(Math.max(200, 3200 - (performance.now() - t0)));
+    this.ui.arrive();
+    this.setMode('play');
   }
 
   private startFilm() {
@@ -308,6 +358,18 @@ export class Game {
       return `${n}/${w.length} từ, ${got}/${mark.length} con dấu`;
     }, (id) => void this.travel(id), this.region.intro.length > 1 ? () => setTimeout(() => { if (this.mode === 'play') this.startFilm(); }) : null));
   }
+
+  /** Bản đồ thành phố. `focus`: mở ngay chỗ một nắp cống. */
+  private openMap(focus?: string) {
+    this.openSheet(async () => {
+      const [{ loadCity }, places] = await Promise.all([import('./world/regions/tokyo/city'), this.places()]).catch(() => [{ loadCity: null }, {}] as const), city = await loadCity?.().catch(() => null);
+      if (!city) { this.ui.toast('Không tải được bản đồ. Hãy kiểm tra mạng rồi thử lại.', 5000); return; }
+      const inside = this.here === 'tokyo', go = (f: () => void) => { this.ui.closeSheet(); f(); };
+      await cityMap(this.ui, city, { me: inside ? { x: this.pos.x, z: this.pos.z, yaw: this.player.facing } : null, covers: Object.entries(places).filter(([k]) => coverById[k]).map(([k, [x, z]]) => ({ v: coverById[k], x, z, got: this.data.covers.includes(k) })), pinned: this.pin, focus },
+        (q: MapPick) => go(() => { if (q.to === 'station') { if (q.pin) this.pin = q.pin; void this.hop(q.stop); } else if (q.to === 'cover') { this.pin = q.id; if (inside) this.ui.toast('Mũi tên đang chỉ tới nắp cống này.'); } else if (q.to === 'line') setTimeout(() => this.openLine()); else void this.travel(q.region); }));
+    });
+  }
+  private places = async () => (await import('./covers/places.json')).default as unknown as Record<string, [number, number, number]>;
 
   // ——— Ngắm cảnh, chụp ảnh ———
   private openView(v: Viewpoint) {
@@ -454,7 +516,7 @@ export class Game {
     this.player.doWave();
     this.setMode('play');
     this.wasNight = this.region.sky.period === 3;
-    if (back !== 'town' && regionById[back]) { await this.travel(back); return; }
+    if (back !== 'town' && regionById[back]) { const p = back === 'tokyo' && this.data.cityAt; await this.travel(back, p ? { ja: regionById.tokyo.ja, kana: regionById.tokyo.kana, romaji: regionById.tokyo.romaji, x: p[0], z: p[1] } : undefined); return; }
     if (first) this.ui.toast('Hana đang đợi bạn trước nhà ga. Đi theo mũi tên nhé.', 5000);
   }
 
@@ -464,6 +526,8 @@ export class Game {
     $('btn-travel').addEventListener('click', () => this.openLine());
     $('btn-words').addEventListener('click', () => this.openNotebook());
     $('btn-stamps').addEventListener('click', () => this.openStamps());
+    $('btn-covers').addEventListener('click', () => this.openCovers());
+    $('btn-map').addEventListener('click', () => this.openMap());
     $('btn-settings').addEventListener('click', () => this.openSettings());
     // Ngón trái đang giữ cần điều khiển thì trình duyệt không tạo `click` cho ngón thứ hai: nghe thẳng lúc chạm
     for (const id of ['btn-jump', 'label', 'btn-garden']) {
@@ -472,7 +536,7 @@ export class Game {
       b.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { touched = performance.now(); run(); } });
       b.addEventListener('click', () => { if (performance.now() - touched > 700) run(); });
     }
-    $('quest').addEventListener('click', () => this.openStamps());
+    $('quest').addEventListener('click', () => { if (this.here === 'tokyo') this.openMap(); else this.openStamps(); });
     // Bấm chuột xong thì trả bàn phím cho nhân vật, nếu không phím Space sẽ bấm lại nút vừa rồi
     $('hud').addEventListener('click', (e) => { if (e.detail) (e.target as HTMLElement).closest('button')?.blur(); });
   }
@@ -507,7 +571,7 @@ export class Game {
     else if (code === 'KeyT') this.nextTime();
     else if (code in this.sheets) { this.sheets[code](); this.sheetKey = code; }
   }
-  private sheets: Record<string, () => void> = { KeyV: () => this.openLine(), KeyB: () => this.openNotebook(), KeyM: () => this.openStamps(), KeyO: () => this.openSettings() };
+  private sheets: Record<string, () => void> = { KeyV: () => this.openLine(), KeyB: () => this.openNotebook(), KeyM: () => this.openStamps(), KeyC: () => this.openCovers(), KeyN: () => this.openMap(), KeyO: () => this.openSettings() };
   /** Phím đã mở bảng đang xem: bấm lần nữa để đóng. */
   private sheetKey = '';
   /** Phím T khi đang ngắm cảnh hoặc ngồi thuyền: bấm hộ nút buổi kế tiếp. */
@@ -529,17 +593,40 @@ export class Game {
     $('petals').querySelector('b')!.textContent = String(this.data.petals);
     $('btn-words').querySelector('small')!.textContent = `${WORDS.filter((w) => w.id in this.data.words).length}/${WORDS.length} từ`;
     $('btn-stamps').querySelector('small')!.textContent = `${this.data.stamps.length}/${STAMPS.length} dấu`;
+    $('btn-covers').querySelector('small')!.textContent = `${this.data.covers.length}/${ALL.length} nắp`;
+    $('btn-map').hidden = this.here !== 'tokyo';
     this.markWords();
   }
-  private markWords() { this.region?.setUndiscovered((CONTENT[this.here]?.words ?? []).filter((w) => !(w.id in this.data.words)).map((w) => w.id)); }
+  private markWords() { this.region?.setUndiscovered([...(CONTENT[this.here]?.words ?? []).filter((w) => !(w.id in this.data.words)).map((w) => w.id), ...this.region.spots.filter((s) => s.kind === 'cover' && !this.data.covers.includes(s.id)).map((s) => s.id)]); }
 
   private hasStamp = (id: SaveData['stamps'][number]) => this.data.stamps.includes(id);
 
   /** Điểm mũi tên đang chỉ tới: chỉ đổi sang điểm khác khi điểm đó gần hơn hẳn. */
   private aim = '';
   private arrow = 0;
+  /** Nắp cống người chơi nhờ mũi tên dẫn tới. */
+  private pin = '';
+  private want = '';
+  /** Trong thành phố: nắp cống đã ghim, không thì nắp hoặc từ mới gần nhất. Xa quá tầm đi bộ thì chỉ ra ga. */
+  private cityGoal(): { text: string; to?: Spot } {
+    let to: Spot | undefined, best = Infinity, stop: Spot | undefined, near = Infinity;
+    for (const s of this.region.spots) {
+      const d = Math.hypot(s.x - this.pos.x, s.z - this.pos.z);
+      if (s.kind === 'travel') { if (d < near) { near = d; stop = s; } continue; }
+      if (s.kind === 'cover' ? this.data.covers.includes(s.id) : s.kind !== 'word' || s.id in this.data.words) continue;
+      const w = s.id === this.pin ? -1 : d * (s.id === this.want ? 0.6 : 1);
+      if (w < best) { best = w; to = s; }
+    }
+    this.want = to?.id ?? '';
+    if (!to) return { text: 'Bạn đã tìm hết nắp cống của Tokyo', to: stop };
+    const v = to.kind === 'cover' ? coverById[to.id] : null;
+    if (Math.hypot(to.x - this.pos.x, to.z - this.pos.z) < 2600) return { text: v ? `Nắp cống: ${v.where}` : 'Tìm từ mới', to };
+    const g = (this.region as Tokyo).station(to.x, to.z);
+    return { text: `Đi tàu tới ga ${g.romaji}${v ? `, ${v.where}` : ''}`, to: stop };
+  }
   /** Việc nên làm tiếp theo và điểm cần tới. */
   private goal(): { text: string; to?: Spot } {
+    if (this.here === 'tokyo') return this.cityGoal();
     // Người và từ vựng có thể trùng mã (Hana và 花), nên phải tìm theo cả loại
     const at = (id?: string) => ({ to: this.region.spots.find((s) => s.kind !== 'npc' && s.id === id) }), who = (id: string) => ({ to: this.region.spots.find((s) => s.kind === 'npc' && s.id === id) });
     const c = CONTENT[this.here] ?? { words: [], npcs: [] }, own = c.goal?.({ ...this.flags, hasStamp: this.hasStamp });
@@ -550,10 +637,13 @@ export class Game {
     }
     if (this.here === 'town' && !this.data.decor.length) return { text: 'Trang trí khu vườn của bạn', ...at('garden') };
     const left = (kind: Spot['kind'], done: (id: string) => boolean) => this.region.spots.filter((s) => s.kind === kind && !done(s.id)).map((s) => ({ s, d: this.region.distance(this.pos, s) * (s.id === this.aim ? 0.6 : 1) })).sort((a, b) => a.d - b.d);
+    const lid = left('cover', (id) => this.data.covers.includes(id)), pinned = lid.find((x) => x.s.id === this.pin);
+    if (pinned) return { text: `Nắp cống: ${coverById[this.pin].where}`, to: pinned.s };
     const v = left('view', this.seen);
     if (v.length) return { text: v.length > 1 ? `Ngắm cảnh đẹp: còn ${v.length} điểm` : 'Còn một điểm ngắm cảnh', to: v[0].s };
     const w = left('word', (id) => id in this.data.words);
     if (w.length) return { text: w.length > 1 ? `Tìm từ mới: còn ${w.length} từ` : 'Còn một từ chưa tìm thấy', to: w[0].s };
+    if (lid.length) return { text: `Tìm nắp cống: ${coverById[lid[0].s.id].where}`, to: lid[0].s };
     const next = LINE.find((r) => !this.data.visited.includes(r.id));
     return next ? { text: `Đi tàu tới ${next.vi}`, ...at('travel') } : { text: 'Bạn đã khám phá hết nơi này' };
   }
@@ -611,7 +701,8 @@ export class Game {
     if (s.kind === 'view') return `<span class="zekkei" lang="ja">絶景</span><span>${this.region.views.find((v) => v.id === s.id)!.vi}</span><small>${key}Ngắm cảnh</small>`;
     if (s.kind === 'gate') { const g = this.region.gates.get(s.id)!; return two(g.ja, g.vi); }
     if (s.kind === 'ride') { const g = this.region.rides.get(s.id)!; return two(g.ja, g.vi); }
-    if (s.kind === 'travel') return two('{電車|でんしゃ}に {乗|の}る', 'Đi tàu tới nơi khác');
+    if (s.kind === 'cover') return this.data.covers.includes(s.id) ? two(coverById[s.id].ja, 'Xem lại nắp cống') : two('マンホール？', 'Xem nắp cống');
+    if (s.kind === 'travel') { const g = this.here === 'tokyo' ? (this.region as Tokyo).city.stations[Number(s.id.slice(7))] : null; return g ? two(`{${g.ja}|${g.kana}}{駅|えき}`, 'Đi tàu') : two('{電車|でんしゃ}に {乗|の}る', 'Đi tàu tới nơi khác'); }
     if (s.id === 'garden') return two('わたしの庭', 'Trang trí vườn');
     if (s.id.startsWith('decor:')) return two(decorById.get(s.id.slice(6))!.ja, 'Xem hoặc cất đi');
     return s.id in this.data.words ? two(wordById.get(s.id)!.ja, 'Nghe lại') : `？<small>${key}Đây là gì?</small>`;
@@ -644,7 +735,8 @@ export class Game {
       case 'view': this.openView(this.region.views.find((v) => v.id === s.id)!); return;
       case 'gate': await this.goGate(s.id); return;
       case 'ride': this.startRide(this.region.rides.get(s.id)!); return;
-      case 'travel': this.openLine(); return;
+      case 'travel': if (this.here === 'tokyo') this.openMap(); else this.openLine(); return;
+      case 'cover': await this.lid(coverById[s.id]); return;
       case 'garden': if (s.id === 'garden') this.openShop(); else await this.decorCard(); return;
       case 'word': await this.inspect(s); return;
     }
@@ -663,6 +755,36 @@ export class Game {
     this.setMode('play');
     const note = CONTENT[this.here].afterInspect?.(w, this.flags);
     if (note) this.ui.toast(note, 4000);
+  }
+
+  /** Xem một nắp cống và lấy bản rập. */
+  private async lid(v: Cover) {
+    this.setMode('card');
+    const book = await coverCard(this.ui, this.sound, v, this.data.covers.includes(v.id), () => this.keep(v));
+    this.setMode('play');
+    if (book) this.openCovers(v.id);
+  }
+  /** Cất bản rập vào sổ: 10 cánh hoa mỗi nắp, thêm 30 khi đủ một quận, 100 khi gặp đủ hoa văn, 300 khi đủ cả bộ. */
+  private keep(v: Cover): Taken {
+    const d = this.data, has = (x: Cover) => d.covers.includes(x.id), mons = new Set(ALL.flatMap((x) => (x.d.pat ? [x.d.pat[0]] : []))), notes: string[] = [];
+    if (!has(v)) d.covers.push(v.id);
+    if (this.pin === v.id) this.pin = '';
+    let n = 10;
+    if (ALL.every((x) => x.w !== v.w || has(x))) { n += 30; notes.push(v.w >= 0 ? `Đủ bộ nắp cống quận ${WARDS[v.w].romaji}! +30 cánh hoa.` : 'Đủ bộ nắp cống ngoài thành phố! +30 cánh hoa.'); }
+    if (!d.flags['covers:mon'] && [...mons].every((m) => ALL.some((x) => x.d.pat?.[0] === m && has(x)))) { d.flags['covers:mon'] = true; n += 100; notes.push('Bạn đã gặp đủ mọi hoa văn truyền thống! +100 cánh hoa.'); }
+    if (!d.flags['covers:all'] && ALL.every(has)) { d.flags['covers:all'] = true; n += 300; notes.push(`Đủ cả ${ALL.length} nắp cống! +300 cánh hoa.`); }
+    if (this.here === 'tokyo') d.cityAt = [this.pos.x, this.pos.z];
+    this.earn(n);
+    return { gain: `Nắp thứ ${d.covers.length} trên ${ALL.length}. +${n} cánh hoa`, note: notes.join(' ') };
+  }
+  private openCovers(open?: string) {
+    this.openSheet(() => coverBook(this.ui, this.data, { pinned: this.pin, pin: (id) => {
+      const v = coverById[id], to = v.at?.region ?? 'tokyo';
+      this.pin = id;
+      if (to === 'tokyo') setTimeout(() => this.openMap(id));
+      else if (to === this.here) this.ui.toast('Mũi tên đang chỉ tới nắp cống này.');
+      else this.ui.toast(`Nắp này ở ${regionById[to].vi}. Mở bản đồ tuyến (nút 旅) để đi tàu tới đó.`, 5000);
+    } }, open));
   }
 
   private async talk(id: string) {
@@ -809,7 +931,8 @@ export class Game {
     /** Tới thẳng một vùng, bỏ qua màn hình chính, chuyến tàu và cảnh giới thiệu. */
     visit: async (id: RegionId, period?: number) => {
       this.data.started = true; $('title').hidden = true; $('hud').hidden = false;
-      await this.enter(id);
+      this.hold = true;
+      try { await this.enter(id); if (quality.post) await this.post.warm(this.region.scene, this.rig.camera); } finally { this.hold = false; }
       if (period !== undefined) this.region.sky.snap(period);
       this.refresh(); this.setMode('play');
     },
@@ -835,7 +958,10 @@ export class Game {
     info: () => ({ mode: this.mode, here: this.here, level: this.region.level, pos: this.pos.toArray().map((v) => +v.toFixed(2)), near: this.near?.id, tier: quality.tier, ratio: this.ratio, calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures }),
     eye: () => this.rig.position.toArray(),
     interact: () => this.interact(),
-    travel: (id: RegionId) => this.travel(id),
+    travel: (id: RegionId, stop?: Stop) => this.travel(id, stop), hop: (s: Stop) => this.hop(s), goal: () => this.goal(), pin: (id: string) => { this.pin = id; }, footing: (x: number, z: number) => this.footing(this.region as Tokyo, { x, z }),
+    /** Điểm mũi tên đang bảo đi tới. */
+    lead: (ms = 1e4) => { const g = this.goal(); return g.to ? { text: g.text, id: g.to.id, ...this.guide.next(this.pos, this.region.route(this.pos, g.to), ms) } : null; },
+    walk: (x: number, z: number) => { const to = { x, z }; this.region.resolve(this.pos, to); this.pos.x = to.x; this.pos.z = to.z; this.pos.y = this.region.ground(to.x, to.z); this.region.update(1 / 30, this.pos, this.pos, this.pos); return [to.x, to.z]; },
     text: plain,
   };
 }
