@@ -8,6 +8,7 @@ import { BOUNDARY, CITY_Y, COMPASS, INNER, OUTER, height, precinct } from './lay
 import { box, houses, roads, terrain, type House, type Mark } from './map';
 import { network } from './streets';
 import type { Survey } from './index';
+import { seen, type Roof, type Wall } from './relief';
 
 /** Công trình đã có bản dựng riêng ở nơi khác trong vùng: không dựng khối chung nữa. */
 export type Skip = ReadonlySet<Mark>;
@@ -40,11 +41,19 @@ function skyline() {
   return (x: number, z: number) => { const i = Math.floor((x - OUTER.x0) / STEP), j = Math.floor((z - OUTER.z0) / STEP); return i < 0 || j < 0 || i >= NX || j >= NZ ? 0 : map[j * NX + i]; };
 }
 
+/** Hỏi chính xác theo móng: tại (x, z) có nhà nào khác `self` cao quá `y` không. Lưới của `skyline` thô 4 m nên không dùng được cho khoảng cách sát tường. */
+function neighbours() {
+  const G = 24, map = new Map<string, House[]>();
+  for (const h of houses) { if (h.kind === 'roof') continue; const xs = h.pts.map((p) => p[0]), zs = h.pts.map((p) => p[1]); for (let i = Math.floor(Math.min(...xs) / G); i <= Math.max(...xs) / G; i++) for (let j = Math.floor(Math.min(...zs) / G); j <= Math.max(...zs) / G; j++) { const k = `${i},${j}`; (map.get(k) ?? map.set(k, []).get(k)!).push(h); } }
+  return (self: House, x: number, z: number, y: number) => map.get(`${Math.floor(x / G)},${Math.floor(z / G)}`)?.some((h) => h !== self && h.roof > y && inside(h.pts, x, z)) ?? false;
+}
+
 /** Nhà không có tên riêng trên bản đồ nhưng đã dựng tay: nhà nước tẩy tịnh của chùa. */
 const REDRAWN: XZ[] = [[-391.5, 78], [-606.2, -145.5], [-583.8, -100.7], [-560.7, -125.4], [-449, 187.3], [-412.8, -217.3], [-423.65, -223.5], [-638.4, 229.7]];
 /** Nhà thật quanh khu: khối dựng từ móng và chiều cao đo được, chia mảnh 300 m. Kèm khối chặn cho nhà nằm trong ranh giới đi lại. */
-export function cityBlocks(sky: Sky, skip: Skip, survey: Survey['marks']): { group: THREE.Group; walls: Collider[]; triangles: number } {
-  const roofs = skyline(), kits = new Map<string, FarKit>(), walls: Collider[] = [];
+export function cityBlocks(sky: Sky, skip: Skip, survey: Survey['marks'], lite = false): { group: THREE.Group; walls: Collider[]; triangles: number; fronts: Wall[]; tops: Roof[] } {
+  const fronts: Wall[] = [], tops: Roof[] = [];
+  const roofs = skyline(), built = neighbours(), kits = new Map<string, FarKit>(), walls: Collider[] = [];
   for (const h of houses) {
     if ((h.mark && skip.has(h.mark)) || area(h.pts) < 6) continue;
     const b = box(h.pts); if (Math.abs(b.x) < 48 && Math.abs(b.z) < 48) continue; // tháp, FootTown và giàn thép dựng riêng
@@ -57,26 +66,34 @@ export function cityBlocks(sky: Sky, skip: Skip, survey: Survey['marks']): { gro
     const longest = Math.max(...edge.map((e) => e.w)), open = edge.some((e) => e.road), front = edge.reduce((a, e) => ((e.road ? e.w + 1000 : e.w) > (a.road ? a.w + 1000 : a.w) ? e : a));
     const base = h.kind === 'roof' ? foot : height(front.mx, front.mz), up = lift(b.x, b.z), roof = Math.max(base + 2.6, h.roof + up), tall = roof - base, st = style(h, tall, r), wall = pick(st === S.glass ? ['#8fa3ae', '#9db0b8', '#7d929f', '#a9b5b6'] : WALL[h.kind], r2), full = area(h.pts) / (b.w * b.d);
     const side = (i: number): [number, number] => { const e = edge[i], d = Math.max(roofs(e.mx + e.nx * 9, e.mz + e.nz * 9), roofs(e.mx + e.nx * 15, e.mz + e.nz * 15)); const wide = e.w > 9 && roofs(e.mx + e.nx * 6, e.mz + e.nz * 6) < base + 3; return [(open ? e.road || wide : wide || e.w > longest * 0.6) ? 0 : 1, d > base + 3 ? Math.min(240, d - base) : 0]; };
+    /** Ghi lại các bức tường nhìn gần được, để đắp chi tiết nổi lên. */
+    const note = (pts: readonly XZ[], y: { foot: number; top: number }) => {
+      if (lite || !seen(b.x, b.z, 95)) return;
+      edge.forEach((e, i) => {
+        const p = pts[i], q = pts[(i + 1) % n], room = [0.6, 1.4, 2.6, 4, 6].find((d) => built(h, e.mx + e.nx * d, e.mz + e.nz * d, base + 3)) ?? 9; if (room < 1) return;
+        fronts.push({ a: turn > 0 ? q : p, b: turn > 0 ? p : q, base, foot: y.foot, top: y.top, style: st, seed: r, color: wall, side: side(i)[0] === 1, road: e.road, across: side(i)[1], room });
+      });
+    };
     if (h.kind === 'roof') { // mái che trạm xăng, nhà chờ: tấm mỏng trên cột
       f.extrude(wall, h.pts, { foot: roof - 0.5, base: roof - 0.5, top: roof }, S.prop, r, () => [1, 0], b);
       for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const c = Math.cos(b.rot), s = Math.sin(b.rot), x = b.x + u * b.w * 0.38 * c + v * b.d * 0.38 * s, z = b.z - u * b.w * 0.38 * s + v * b.d * 0.38 * c; f.box('#b9bcbc', 0.35, roof - 0.5 - height(x, z), 0.35, x, height(x, z), z, b.rot, S.prop, r); if (inside(BOUNDARY, x, z)) walls.push({ x0: x - 0.2, x1: x + 0.2, z0: z - 0.2, z1: z + 0.2, h: roof }); }
       continue;
     }
     const pitched = (h.kind === 'house' || h.kind === 'temple') && full > 0.72 && tall < 16;
-    if (pitched) { const ridge = Math.max(h.top + up, roof + Math.min(b.w, b.d) * 0.2), eave = Math.max(base + 2.5, roof - Math.min(1.6, Math.min(b.w, b.d) * 0.16)); f.extrude(wall, h.pts, { foot, base, top: eave }, st, r, side, null); f.hipped(pick(TILES, r2 * 7.3), b.x, b.z, b.w, b.d, b.rot, eave, Math.min(ridge, eave + Math.min(b.w, b.d) * 0.42), r < 0.5 ? 0.9 : 0.15, 0.4, r); }
+    if (pitched) { const ridge = Math.max(h.top + up, roof + Math.min(b.w, b.d) * 0.2), eave = Math.max(base + 2.5, roof - Math.min(1.6, Math.min(b.w, b.d) * 0.16)); f.extrude(wall, h.pts, { foot, base, top: eave }, st, r, side, null); note(h.pts, { foot, top: eave }); f.hipped(pick(TILES, r2 * 7.3), b.x, b.z, b.w, b.d, b.rot, eave, Math.min(ridge, eave + Math.min(b.w, b.d) * 0.42), r < 0.5 ? 0.9 : 0.15, 0.4, r); }
     else {
-      f.extrude(wall, h.pts, { foot, base, top: roof }, st, r, side, b);
+      f.extrude(wall, h.pts, { foot, base, top: roof }, st, r, side, b); note(h.pts, { foot, top: roof }); if (!lite && seen(b.x, b.z, 95)) tops.push({ ...b, pts: h.pts, y: roof, base, seed: r });
       // Khối cao hơn phần mái chung (tháp trên đế, tầng lùi), rồi buồng thang máy, bể nước tới đúng điểm cao nhất đo được
       const low = Math.min(b.w, b.d), high = h.high + up - roof; let [cx, cz] = [b.x, b.z]; if (!inside(h.pts, cx, cz)) { cx = front.mx - front.nx * low * 0.3; cz = front.mz - front.nz * low * 0.3; }
       let at = roof; const core = inside(h.pts, cx, cz);
-      if (core && high > 2 && low > 8) { const e = h.pts.map(([x, z]): XZ => [cx + (x - cx) * 0.56, cz + (z - cz) * 0.56]); f.extrude(wall, e, { foot: roof, base, top: roof + high }, st, r, (i) => [side(i)[0], 0], b); at = roof + high; }
+      if (core && high > 2 && low > 8) { const e = h.pts.map(([x, z]): XZ => [cx + (x - cx) * 0.56, cz + (z - cz) * 0.56]); f.extrude(wall, e, { foot: roof, base, top: roof + high }, st, r, (i) => [side(i)[0], 0], b); note(e, { foot: roof, top: roof + high }); at = roof + high; }
       const cap = Math.min(h.top + up - at, 9); if (core && cap > 1.6 && low > 5) f.box(wall, Math.min(b.w * 0.28, 12), cap, Math.min(b.d * 0.34, 9), cx, at, cz, b.rot, S.prop, r);
       if (h.mark) survey[h.mark] = { x: b.x, z: b.z, rot: (b.rot * 180) / Math.PI, top: at === roof && cap > 1.6 && high < 2 ? Math.max(h.high + up, roof) : at };
       if (tall > 58) f.light('#ff2418', 3, b.x, h.top + up + 1.5, b.z, true, r * 6);
     }
     if (h.pts.some(([x, z]) => inside(BOUNDARY, x, z)) || inside(BOUNDARY, b.x, b.z)) walls.push(...solid(h.pts, roof));
   }
-  const group = facades(sky, [...kits.values()]); return { group, walls, triangles: [...kits.values()].reduce((s, f) => s + f.triangles, 0) };
+  const group = facades(sky, [...kits.values()], undefined, !lite); return { group, walls, fronts, tops, triangles: [...kits.values()].reduce((s, f) => s + f.triangles, 0) };
 }
 /** Khối chặn theo móng: nhà gần vuông vắn thì một khối, nhà nhiều góc thì từng bức tường dày. */
 export function solid(pts: readonly XZ[], h: number): Collider[] {

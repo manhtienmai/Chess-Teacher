@@ -89,12 +89,15 @@ function unit(k: StreetKit, u: Unit, seed: number) {
     }
   }
 }
+/** Những đoạn chân tường đã có mặt tiền dựng tay, để phần chi tiết nổi tự sinh chừa ra. */
+export const dressed: [XZ, XZ][] = [];
 /**
  * Xếp các gian dọc chân tường từ `a` tới `b`, mặt quay về bên phải (xem `frontOf`). Thừa chỗ thì chia đều thành khe; gian nào không lọt thì bỏ.
  * `y`: cao độ vỉa hè.
  */
 export function frontage(k: StreetKit, [a, b]: readonly [XZ, XZ], units: readonly Unit[], y: Height, seed = 1) {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, ry = Math.atan2(-uz, ux), fit: Unit[] = []; let used = 0;
+  if (!dressed.some(([p, q]) => p[0] === a[0] && p[1] === a[1] && q[0] === b[0] && q[1] === b[1])) dressed.push([[...a], [...b]]);
   for (const u of units) if (used + u.w <= L) { fit.push(u); used += u.w; }
   const gap = (L - used) / (fit.length + 1); let d = gap;
   fit.forEach((u, i) => {

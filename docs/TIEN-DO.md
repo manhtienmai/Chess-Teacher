@@ -33,6 +33,8 @@ npm run dev        # rồi mở http://localhost:5173
 - Phần bản đồ không ghi (mặt tiền nhà, thác và suối trong khe Momiji, số bậc cửa ga) dựng phỏng theo ảnh. Danh sách đầy đủ ở mục 11 của `docs/specs/khu-thap-tokyo.md`.
 - Tệp lưu cũ mở ra vẫn còn đủ từ, con dấu, điểm ngắm và bưu ảnh.
 - Nguồn dữ liệu ghi trong bảng Cài đặt và README; khi phát hành phải giữ.
+- Mặt đứng nhà quanh khu đi lại có chi tiết nổi (`shiba/relief.ts`, gần 100 nghìn mảnh): gờ tầng, khung cửa, ban công, cục nóng, ống nước, đồ trên mái, cửa và mái hiên tầng trệt. Chỉ có ở bản máy tính, ẩn khi cách quá 170 m và khi đứng trên đài. Số đo ô cửa phải khớp với shader `FACADE` trong `city.ts`.
+- Chủ dự án chốt ngày 23/12/2026: ưu tiên bản đồ chi tiết trên web máy tính, không cần tối ưu thêm cho điện thoại.
 
 ### Tính năng
 

@@ -276,7 +276,9 @@ export class Streets {
 /** GLSL cho mặt đường: `aKind` 0 nhựa, 1 gạch vỉa hè, 2 trơn (vạch sơn, bó vỉa). Dán sau `<color_fragment>`; cần `vPz` là toạ độ (x, z) thế giới. */
 export const STREET_GLSL = /* glsl */ `
   { float sd=length(vViewPosition);
-    if(vKind<.5){ float g=vn(vPz*.23)*.5+vn(vPz*1.1)*.3+vn(vPz*9.)*.2*smoothstep(40.,8.,sd); diffuseColor.rgb*=.86+.26*g; }
+    if(vKind<.5){ float g=vn(vPz*.23)*.5+vn(vPz*1.1)*.3+vn(vPz*9.)*.2*smoothstep(40.,8.,sd); diffuseColor.rgb*=.86+.26*g;
+      diffuseColor.rgb*=1.+(ph(floor(vPz*42.))-.5)*.2*smoothstep(12.,3.,sd);                       // hạt đá trong nhựa
+      vec2 pt=vPz/vec2(7.3,4.1),pi=floor(pt),pf=abs(fract(pt)-.5); float pw=step(ph(pi+9.),.2)*smoothstep(.36,.355,max(pf.x,pf.y*1.1)); diffuseColor.rgb*=1.-pw*(.1+.1*ph(pi+4.));    /* miếng vá */ }
     else if(vKind<1.5){ vec2 q=uGrid*vPz, b=vec2(q.x/.6,q.y/.3); b.x+=.5*mod(floor(b.y),2.); vec2 id=floor(b),f=abs(fract(b)-.5); vec2 w=fwidth(b)*.75; float line=max(smoothstep(.5-.03-w.x,.5-.01,f.x),smoothstep(.5-.05-w.y,.5-.015,f.y)); float far=smoothstep(38.,12.,sd);
       float v=ph(id); diffuseColor.rgb*=mix(1.,(.90+.2*v)*(1.-.26*line),far)*(.95+.1*vn(vPz*.35)); }
     else diffuseColor.rgb*=.93+.14*vn(vPz*5.); }`;

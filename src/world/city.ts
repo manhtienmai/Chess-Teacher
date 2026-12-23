@@ -164,7 +164,7 @@ export const CITY_GLSL = /* glsl */ `
 export const S = { office: 0, mansion: 1, zakkyo: 2, house: 3, glass: 4, prop: 5, board: 6, tower: 7, leaf: 8, deck: 9, lamp: 10, plain: 11 } as const;
 type Style = (typeof S)[keyof typeof S];
 
-const VARYINGS = 'varying vec3 vW,vN; varying vec2 vUv; flat varying vec3 vCol; flat varying vec2 vNb; flat varying vec4 vDim; flat varying float vTall;';
+export const VARYINGS = 'varying vec3 vW,vN; varying vec2 vUv; flat varying vec3 vCol; flat varying vec2 vNb; flat varying vec4 vDim; flat varying float vTall;';
 /** vUv: mét dọc mặt nhà; vDim: rộng, cao, hạt giống, kiểu; vNb: chiều cao nhà đối diện, loại mặt (0 tường dài, 1 tường hông, 2 mái bằng, 3 mái dốc, 4 thân cây). */
 const BOX_VERT = /* glsl */ `
   attribute vec4 iA,iB,iC; attribute float aFace; uniform float uBase; ${VARYINGS}
@@ -180,7 +180,7 @@ const FAR_VERT = /* glsl */ `
   attribute vec4 aDim; attribute vec2 aUv; attribute vec2 aNb; attribute vec3 color; ${VARYINGS}
   void main(){ vNb=aNb; vCol=color; vDim=aDim; vTall=aDim.y; vUv=aUv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; gl_Position.z=min(gl_Position.z,gl_Position.w*.999999); }`;
 
-const FACADE = /* glsl */ `
+export const FACADE = /* glsl */ `
   ${VARYINGS}
   ${CITY_GLSL}
   float h3(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
@@ -241,7 +241,7 @@ const FACADE = /* glsl */ `
           if(st!=5&&st!=6) sh=(1.-smoothstep(.1,-.1,(t-1./tanE)/max(px,.3))*(1.-lip))*(1.-smoothstep(-.4,.4,nh-(t+8.)*tanE));
         }
       } else {                                                                   // ——— tường ———
-        float y=uv.y,x=uv.x+W*.5,side=step(.5,face); float fs=sd+face*.37+(N.x+N.z>0.?0.:.21);
+        float y=uv.y,x=clamp(uv.x+W*.5,0.,W),side=step(.5,face); /* khử răng cưa có thể lấy mẫu lọt ra ngoài mép tường */ float fs=sd+face*.37+(N.x+N.z>0.?0.:.21);
         // Bóng của dãy nhà đối diện: mép bóng ngang, bậc theo từng nhà
         float nd=max(dot(normalize(N.xz+1e-5),normalize(L.xz)),.0),nh=vNb.x*(.55+.8*h1(floor(x/12.+sd*9.)+sd*70.))-13.*tanE/max(nd,.25);
         sh=smoothstep(nh-.4-px,nh+.4+px,y); sh*=smoothstep(0.,.12,nd);
@@ -294,6 +294,15 @@ const FACADE = /* glsl */ `
           vec3 pic=mix(a,b,smoothstep(.03,.0,abs(t-.5)-.16)); pic=mix(pic,k<.5?a:vec3(.95),smoothstep(1.,.4,px)*bar(x,1.9,.3,1.6,fw.x)*step(abs(t-.5),.12)*step(.35,h2(floor(vec2(x*2.1,y*2.4))+sd*9.)));
           alb=mix(pic,vec3(.3),step(face,1.5)*max(step(x,.18),step(W-x,.18))); emi=side<.5?pic*.8:vec3(0.);
         } else if(st==9){ alb=vec3(.52,.51,.49)*(1.-.12*bar(uv.x,30.,0.,.4,fw.x)); emi=vec3(1.,.6,.26)*.02; }
+        #ifdef RELIEF
+        {                                                                        // có chi tiết nổi ở gần: bóng dưới gờ và ban công, gạch ốp, vệt nước mưa
+          float fh=st==0?3.7:st==1?2.95:st==7?3.2:st==2?3.25:st==4?4.1:2.7, drop=tanE/max(nd,.25), near=smoothstep(170.,60.,dist);
+          float cut=st==0?bar(y,fh,max(.95,2.95-.2*drop),2.95,fw.y):st==1||st==7?(1.-side*step(st==1?.5:2.,1.))*bar(y,fh,max(.05,fh-.14-1.1*drop),fh,fw.y):st==2?bar(y,fh,max(.95,2.5-.12*drop),2.5,fw.y):0.;
+          sh*=1.-cut*near*step(fh,y); if(H<=7.&&st<3) emi*=step(st==1?2.9:3.9,y); /* tầng trệt nhà thấp đã có cửa nổi, không vẽ đèn cửa sổ */
+          if(st==1||st==2||st==0){ float k=h1(sd*103.); if(k<.6){ vec2 t=k<.3?vec2(.24,.075):vec2(.6,.3); float row=floor(y/t.y),line=max(bar(y,t.y,0.,t.y*.12,fw.y),bar(x+mod(row,2.)*t.x*.5,t.x,0.,t.x*.035,fw.x)); alb*=1.-.2*line*(1.-win); alb*=1.+(h2(vec2(floor((x+mod(row,2.)*t.x*.5)/t.x),row)+sd*7.)-.5)*.13*smoothstep(26.,9.,dist); } }
+          alb*=1.-.13*smoothstep(.5,.85,n2(vec2(x*2.3+sd*50.,y*.16)))*(1.-win)*near; alb*=.95+.1*n2(uv*.55+sd*30.);
+        }
+        #endif
         if(shopOn>.5&&H>7.){                                                      // cửa hàng tầng trệt
           float m=4.2+h1(sd*33.)*2.6,id=floor(x/m),f=fract(x/m)*m,r=h2(vec2(id,sd*99.)); float z=smoothstep(4.1+px*.5,4.1-px*.5,y);
           vec3 c=r<.7?neon(fract(r*7.7)):vec3(.85,.83,.78); float band=step(3.05,y),shut=step(.82,r);
@@ -302,8 +311,8 @@ const FACADE = /* glsl */ `
           vec3 s=mix(alb*.55,mix(vec3(.05,.06,.07),inside*goods*.42,.7),g2); s=mix(s,c*.8,band); if(side>.5){ g2*=.3; band*=.3; s=mix(alb*.8,s,.4); }
           alb=mix(alb,s,z); win=mix(win,g2*.4,z); emi=mix(emi,inside*g2*mix(goods,.68,smoothstep(.4,1.4,px))*1.05+c*band*.75*step(fract(r*31.),.7),z);
         }
-        alb*=ao;
-        alb=mix(alb,glass,win*(st==4?.82:.86));
+        alb*=ao; win=clamp(win,0.,1.); emi=max(emi,0.);
+        alb=mix(max(alb,0.),max(glass,0.),win*(st==4?.82:.86));
         // Nắng chiều loé trên từng ô kính hơi lệch nhau
         vec3 jit=vec3(h2(floor(uv/vec2(1.8,3.6))+sd*5.)-.5,(h2(floor(uv/vec2(1.8,3.6))+sd*8.)-.5)*.6,0.)*.09; vec3 R2=reflect(-V,normalize(N+jit));
         gl=pow(max(dot(R2,L),0.),90.)*win*sh*(1.-uNight)*(st==4?1.6:1.1);
@@ -544,9 +553,9 @@ export function farModel(sky: Sky, build: (f: FarKit) => void, reach = 3600): TH
   return g;
 }
 
-/** Nhiều mảnh nhà dùng chung một vật liệu mặt tiền; mảnh nào ngoài khung nhìn thì khỏi vẽ. */
-export function facades(sky: Sky, kits: readonly FarKit[], reach = 3600): THREE.Group {
-  const u = cityUniforms(sky, reach), mat = new THREE.ShaderMaterial({ uniforms: u.uniforms, vertexShader: FAR_VERT, fragmentShader: FACADE }), g = new THREE.Group();
+/** Nhiều mảnh nhà dùng chung một vật liệu mặt tiền; mảnh nào ngoài khung nhìn thì khỏi vẽ. `relief`: phía trước tường có chi tiết nổi, tường tự vẽ bóng của chúng. */
+export function facades(sky: Sky, kits: readonly FarKit[], reach = 3600, relief = false): THREE.Group {
+  const u = cityUniforms(sky, reach), mat = new THREE.ShaderMaterial({ defines: relief ? { RELIEF: 1 } : {}, uniforms: u.uniforms, vertexShader: FAR_VERT, fragmentShader: FACADE }), g = new THREE.Group();
   for (const f of kits) if (f.pos.length) { const m = new THREE.Mesh(f.geometry(), mat); m.onBeforeRender = u.sync; m.geometry.computeBoundingSphere(); g.add(m); }
   const lights = kits.flatMap((f) => f.lights); if (lights.length) { const all = new FarKit(); all.lights.push(...lights); g.add(noCull(new THREE.Points(all.points(), pointMaterial(reach)))); }
   return g;

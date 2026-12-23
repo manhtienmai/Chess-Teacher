@@ -12,6 +12,8 @@ import { cityBlocks, farCity } from './buildings';
 import { ground, scatter, soft, strew } from './ground';
 import { A4, BOUNDARY, COMPASS, FLIGHTS, INNER, TEMPLE_TURN, TOWER_AT, areaAt, height, onStair, wellAt } from './layout';
 import { named, type Mark } from './map';
+import { dressed } from './fronts';
+import { relief, type Relief } from './relief';
 import { IWAIDA_YARDS, iwaida } from './iwaida';
 import { HIBIYA_YARDS, hibiya } from './hibiya';
 import { JIZO_YARDS, jizo, type Jizo } from './jizo';
@@ -76,6 +78,8 @@ export default class Shiba extends Region {
   private readonly jizo: Jizo['rows'];
   private readonly pool: ReturnType<typeof puddle>;
   private readonly life: Life;
+  /** Chi tiết nổi trên mặt đứng nhà. Bản nhẹ không có. */
+  readonly relief?: Relief;
   readonly npcs: NpcPlace[] = [
     { id: 'aoi', x: 5.4, z: 31.4, face: 0.35, look: LOOKS.aoi },
     { id: 'haruto', x: -336.2, z: -107.4, face: -2.2, look: LOOKS.haruto },
@@ -95,7 +99,7 @@ export default class Shiba extends Region {
     this.scene.add(ground(this.sky, { petals, lite, hole: wellHole, aprons: network.aprons(FLIGHTS.map((f) => ({ pts: f.pts, half: f.w / 2 + 0.2 }))), sink: (x, z) => (network.lift(x, z) !== null ? 0.25 : onStair(x, z, 0.2) ? 0.5 : (yards.has(x, z) ? 0.09 : 0) - network.rise(x, z)) }));
     this.scene.add(noMirror(network.build(strew(new THREE.MeshLambertMaterial({ vertexColors: true }), petals, this.sky, { street: TEMPLE_TURN }))));
     this.scene.add(yards.build(strew(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), petals, this.sky, { street: 0 })));
-    const blocks = cityBlocks(this.sky, OWN, this.survey.marks); blocks.group.name = 'blocks'; this.scene.add(noMirror(blocks.group), noMirror(farCity(this.sky, lite))); this.colliders.push(...blocks.walls);
+    const blocks = cityBlocks(this.sky, OWN, this.survey.marks, lite); blocks.group.name = 'blocks'; this.scene.add(noMirror(blocks.group), noMirror(farCity(this.sky, lite))); this.colliders.push(...blocks.walls);
     this.summit = new Summit(this.sky, this, lite); this.scene.add(this.summit.group); this.colliders.push(...this.summit.solids);
     const front = plaza(this.sky, this.parts, (x, z) => this.surfaceAt(x, z)); this.scene.add(front.group); front.kits.forEach((k) => this.addKit(k)); Object.assign(this.survey.marks, front.marks);
     for (const [x, z] of PARASOLS) { const y = this.surfaceAt(x, z); this.veil(x - 1.3, x + 1.3, y + 2.15, y + 2.75, z - 1.3, z + 1.3); } // camera cúi xuống chui qua vành dù
@@ -109,6 +113,7 @@ export default class Shiba extends Region {
     const mound = maruyama(this.sky, this.parts, (x, z) => this.surfaceAt(x, z), woods.spots, lite); this.scene.add(mound.group); this.raise({ ...mound, extra: [], floors: [], marks: {} }); this.survey.reach = mound.reach;
     const glen = momiji(this.sky, this.parts, (x, z) => this.surfaceAt(x, z), lite); this.scene.add(glen.group); this.addKit(glen.kit); Object.assign(this.survey.marks, glen.marks); Object.assign(this.survey.stairs, glen.stairs);
     this.survey.marks.foot = { x: TOWER_AT.x, z: TOWER_AT.z - 2.6, rot: 0 }; // thân 76 × 46 m quanh tâm tháp, cộng cánh phụ phía sau
+    if (!lite) { this.relief = relief(this.sky, blocks.fronts, blocks.tops, dressed); this.scene.add(noMirror(this.relief.group)); }
     edges(this.parts, (x, z) => this.surfaceAt(x, z));
     this.parts.finish((k) => this.addKit(k));
     mound.water.spare(this.scene, 45); glen.water.spare(this.scene, 45);
@@ -187,6 +192,6 @@ export default class Shiba extends Region {
   area(x: number, z: number) { return areaAt(x, z, this.level); }
   override surface(x: number, z: number) { return this.level ? 'wood' as const : soft(x, z) ? 'grass' as const : 'stone' as const; }
   override petalRain(_: THREE.Vector3) { return this.level ? 0 : 0.6; }
-  override update(dt: number, player: THREE.Vector3, focus: THREE.Vector3 = player, eye: THREE.Vector3 = player) { const up = eye.y > 90; this.parts.see(eye, up); this.summit.see(eye, up); this.pool.see(eye); this.life.see(eye, up); this.woods.update(eye, focus.x - eye.x, focus.z - eye.z, up); for (const c of this.carpets) c.update(eye, !up); super.update(dt, player, focus, eye); }
+  override update(dt: number, player: THREE.Vector3, focus: THREE.Vector3 = player, eye: THREE.Vector3 = player) { const up = eye.y > 90; this.parts.see(eye, up); this.summit.see(eye, up); this.pool.see(eye); this.life.see(eye, up); this.relief?.see(eye, up); this.woods.update(eye, focus.x - eye.x, focus.z - eye.z, up); for (const c of this.carpets) c.update(eye, !up); super.update(dt, player, focus, eye); }
   protected override tick(dt: number, t: number, p: THREE.Vector3) { this.life.update(dt, p, this.sky, this.level); this.life.hear(this.ambience, p, this.level); this.bell.beam.update(dt); for (const j of this.jizo) if (j.group.visible) j.row.update(dt); if (this.summit.update(dt, t, p) && this.sky.period > 1) this.play('chime'); }
 }
